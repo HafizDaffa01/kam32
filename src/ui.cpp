@@ -21,6 +21,8 @@ uint32_t statusUntil = 0;
 bool listActive = false;
 uint32_t listUntil = 0;
 
+bool apOff = false;
+
 void draw_text_at(int16_t x, int16_t y, const char* text, uint8_t size) {
   tft.setTextSize(size);
   int16_t bx, by;
@@ -132,8 +134,32 @@ void ui_draw_status() {
     return;
   }
 
+  if (!statusActive && apOff) {
+    const int16_t y = tft.height() - UI_STATUS_H;
+    tft.fillRect(0, y, tft.width(), UI_STATUS_H, BLACK);
+
+    tft.setFont(&FreeMono8pt7b);
+    tft.setTextSize(2);
+    tft.setTextColor(WHITE, BLACK);
+
+    static const char AP_OFF[] = "AP OFF";
+    int16_t bx, by;
+    uint16_t w, h;
+    tft.getTextBounds(AP_OFF, 0, 0, &bx, &by, &w, &h);
+    tft.setCursor((tft.width() - w) / 2 - bx, y + 4 - by);
+    tft.print(AP_OFF);
+
+    hintDirty = false;
+    return;
+  }
+
   if (!statusActive && hintDirty)
     draw_hint();
+}
+
+void ui_set_ap_off(bool off) {
+  apOff = off;
+  hintDirty = true;
 }
 
 void ui_update() {

@@ -31,3 +31,6 @@ void ui_show_web_pause(const char* ssid, const char* pass, const char* ip);
 
 // Layar error saat kamera gagal reinit.
 void ui_show_camera_error(const char* msg);
+
+// Indikator persisten "AP OFF" di bar bawah TFT.
+void ui_set_ap_off(bool off);

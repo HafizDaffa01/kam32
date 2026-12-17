@@ -23,6 +23,8 @@ DeviceMode mode = MODE_CAM;
 volatile bool pendingEnter = false;
 volatile bool pendingExit = false;
 bool serverStarted = false;
+bool apDisabled = false;
+uint32_t apIdleSince = 0;
 
 bool validPhotoNameArg(const String& name) {
   if (name.length() == 0 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0)
@@ -107,7 +109,7 @@ void handleStatus() {
   doc["ip"] = WiFi.softAPIP().toString();
   doc["ap_ssid"] = s.ap_ssid;
   doc["ap_clients"] = WiFi.softAPgetStationNum();
-  doc["ap_off"] = false;
+  doc["ap_off"] = apDisabled;
   StorageStats stats;
   storage_stats(stats);
   JsonObject st = doc["storage"].to<JsonObject>();
@@ -455,17 +457,33 @@ void web_portal_begin() {
     server.send(404, "text/plain", "not found");
   });
 
+  apIdleSince = millis();
   weblog_printf("AP siap: %s IP=%s\n", s.ap_ssid, WiFi.softAPIP().toString().c_str());
 }
 
 void web_portal_poll() {
-  const uint8_t clients = WiFi.softAPgetStationNum();
   pendingEnter = false;
   pendingExit = false;
 
+  if (apDisabled) {
+    // AP mati; kamera & serial tetap jalan, wake hanya dengan restart ESP32.
+    return;
+  }
+
+  const uint8_t clients = WiFi.softAPgetStationNum();
+
   if (mode == MODE_CAM) {
     if (clients > 0) {
+      apIdleSince = millis();
       enterWebMode();
+    } else if (settings_get().ap_off_min > 0 &&
+               millis() - apIdleSince >=
+                   (uint32_t)settings_get().ap_off_min * 60000UL) {
+      weblog_println("AP idle off");
+      WiFi.softAPdisconnect(true);
+      WiFi.mode(WIFI_OFF);
+      apDisabled = true;
+      ui_set_ap_off(true);
     }
     return;
   }
@@ -473,6 +491,7 @@ void web_portal_poll() {
   // MODE_WEB
   if (clients == 0) {
     exitWebMode();
+    apIdleSince = millis();
     return;
   }
 
