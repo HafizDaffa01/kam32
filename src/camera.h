@@ -4,8 +4,8 @@
 // (saturation, contrast, brightness, white-balance, special_effect).
 enum FilmEffect {
   FILM_DEFAULT = 0,  // B&W Vintage (default)
-  FILM_NEGATIVE,     // negatif roll film (inverted)
-  FILM_COOL,         // kebiruan antique (dingin, sedikit pudar)
+  FILM_NEGATIVE = 1, // negatif roll film (inverted)
+  FILM_CUSTOM = 2,   // profil custom dari settings (brightness/contrast/saturation)
   FILM_COUNT
 };
 
@@ -18,7 +18,7 @@ void deinit_camera();
 // Nyalakan ulang kamera dan terapkan preset film yang sedang aktif.
 bool reinit_camera();
 
-// Terapkan preset efek film ke sensor dan jadikan sebagai efek aktif.
+// Terapkan preset efek film ke sensor dan jadikan sebagai efek aktif (runtime saja, tidak menulis NVS).
 void set_film_effect(FilmEffect effect);
 
 // Efek yang sedang aktif.

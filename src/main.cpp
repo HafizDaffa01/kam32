@@ -156,6 +156,11 @@ void poll_serial() {
 
     if (currentBaud == DEFAULT_BAUD && (c == 't' || c == 'T')) {
       const FilmEffect theme = film_effect_cycle();
+      Settings s = settings_get();
+      s.film = (uint8_t)theme;
+      String err;
+      if (!settings_apply(s, err))
+        weblog_printf("Settings: gagal simpan film (%s)\n", err.c_str());
       if (!web_portal_is_busy()) {
         ui_hide_list();
         ui_status(film_effect_name(theme));

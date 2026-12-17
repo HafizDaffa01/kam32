@@ -6,6 +6,7 @@
 #include <esp_camera.h>
 
 #include "display.h"
+#include "settings.h"
 #include "storage.h"
 #include "weblog.h"
 
@@ -44,11 +45,15 @@ void apply_effect(FilmEffect e) {
       s->set_special_effect(s, 1);   // 1 = negative (OV2640)
       break;
 
-    case FILM_COOL:
-      // Kebiruan antique, dingin dan sedikit pudar.
-      s->set_special_effect(s, 5);   // 5 = blueish
-      s->set_saturation(s, -1);
+    case FILM_CUSTOM: {
+      // Profil custom dari web: tanpa special effect + parameter sensor custom.
+      const Settings& cfg = settings_get();
+      s->set_special_effect(s, 0);
+      s->set_brightness(s, cfg.cus_bri);
+      s->set_contrast(s, cfg.cus_con);
+      s->set_saturation(s, cfg.cus_sat);
       break;
+    }
 
     case FILM_DEFAULT:
     default:
@@ -59,10 +64,22 @@ void apply_effect(FilmEffect e) {
   }
 }
 
+// Skala decode agar gambar muat di TFT 320x240:
+// QVGA 320x240 -> 1:1; CIF 400x296 -> 1/2 (200x148); VGA 640x480 -> 1/2 (320x240).
+uint8_t jpg_scale_for_frame(uint8_t frame) {
+  return frame == FRAME_QVGA ? 1 : 2;
+}
+
 bool camera_begin_configured() {
+  const Settings& cfg = settings_get();
   camera.aithinker();    // Select ESP32-CAM
-  camera.qvga();         // Resolution 320x240
-  camera.setQuality(15); // JPEG quality: 10 (best) .. 30 (low), makin kecil makin bagus
+  switch (cfg.frame) {
+    case FRAME_CIF: camera.cif(); break;
+    case FRAME_VGA: camera.vga(); break;
+    case FRAME_QVGA:
+    default: camera.qvga(); break;
+  }
+  camera.setQuality(cfg.quality);  // JPEG quality: 10 (best) .. 63 (low)
 
   if (!camera.begin()) {
     weblog_printf("%s\n", camera.getErrorMessage().c_str());
@@ -70,7 +87,7 @@ bool camera_begin_configured() {
   }
 
   cameraReady = true;
-  TJpgDec.setJpgScale(1);            // Using scale 1:1
+  TJpgDec.setJpgScale(jpg_scale_for_frame(cfg.frame));
   TJpgDec.setCallback(send_to_tft);  // Determine the callback function
   return true;
 }
@@ -99,7 +116,7 @@ FilmEffect film_effect_cycle() {
 const char* film_effect_name(FilmEffect effect) {
   switch (effect) {
     case FILM_NEGATIVE:   return "Negative";
-    case FILM_COOL:       return "Cool Antique";
+    case FILM_CUSTOM:     return "Custom";
     case FILM_DEFAULT:
     default:              return "Default";
   }
@@ -113,8 +130,8 @@ void init_camera() {
 
   weblog_println("The camera can be accessed!");
 
-  // Efek film jadul aktif sejak boot (tekan 't' di serial untuk ganti theme).
-  set_film_effect(FILM_DEFAULT);
+  // Efek film tersimpan di NVS diterapkan sejak boot (tekan 't' di serial untuk ganti theme).
+  set_film_effect((FilmEffect)settings_get().film);
 }
 
 void deinit_camera() {
