@@ -7,6 +7,7 @@
 #include <esp_wifi.h>
 
 #include "camera.h"
+#include "flash.h"
 #include "osd.h"
 #include "settings.h"
 #include "storage.h"
@@ -69,6 +70,9 @@ void handleSettingsPost() {
     sendJsonError(400, error.c_str());
     return;
   }
+  set_film_effect((FilmEffect)settings_get().film);
+  flash_apply(settings_get().flash);
+
   String out = "{\"ok\":true,\"reboot\":";
   out += apChanged ? "true" : "false";
   out += ",\"settings\":";

@@ -5,6 +5,7 @@
 #include "camera.h"
 #include "config.h"
 #include "display.h"
+#include "flash.h"
 #include "settings.h"
 #include "osd.h"
 #include "splash.h"
@@ -17,7 +18,6 @@
 namespace {
 
 bool pendingSave = false;
-bool flashOn = false;
 
 char cmdBuf[24];
 uint8_t cmdLen = 0;
@@ -143,12 +143,12 @@ void poll_serial() {
     }
 
     if (currentBaud == DEFAULT_BAUD && (c == 'f' || c == 'F')) {
-      flashOn = !flashOn;
-      digitalWrite(FLASH, flashOn ? HIGH : LOW);
-      Serial.printf("Flash: %s\n", flashOn ? "ON" : "OFF");
+      flash_toggle_persist();
+      const bool on = flash_is_on();
+      weblog_printf("Flash: %s\n", on ? "ON" : "OFF");
       if (!web_portal_is_busy()) {
         ui_hide_list();
-        ui_status(flashOn ? "Flash ON" : "Flash OFF");
+        ui_status(on ? "Flash ON" : "Flash OFF");
       }
       cmdLen = 0;
       continue;
@@ -185,12 +185,10 @@ void poll_serial() {
 }  // namespace
 
 void setup(void) {
-  pinMode(FLASH, OUTPUT);
-  digitalWrite(FLASH, LOW);  // flash mati saat boot
-
   Serial.begin(115200);
   weblog_begin();
   settings_load();
+  flash_init();
   Serial.println();
   Serial.println(" _  __               _________  ");
   Serial.println("| |/ /__ _ _ __ ___ |___ |___ \\ ");
