@@ -25,8 +25,8 @@ bool is_photo_name(const char* name, uint32_t* number = nullptr) {
   base = base ? base + 1 : name;
 
   const size_t n = strlen(base);
-  if (n != 12 || strncmp(base, "IMG_", 4) != 0 ||
-      strcmp(base + 8, ".JPG") != 0)
+  if (n != 13 || strncmp(base, "IMG_", 4) != 0 ||
+      strcmp(base + 9, ".JPG") != 0)
     return false;
 
   for (size_t i = 4; i < 9; i++) {
@@ -238,8 +238,6 @@ void storage_list(Print& out) {
         out.printf("p %-3lu %s (%u byte)\n", (unsigned long)number,
                    base_name(nameBuf), (unsigned)sz);
         count++;
-      } else {
-        out.printf("?      %s (%u byte)\n", nameBuf, (unsigned)sz);
       }
     }
     entry.close();
