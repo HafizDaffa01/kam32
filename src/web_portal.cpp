@@ -40,6 +40,13 @@ String htmlEscape(const String& in) {
 }
 
 bool validPhotoNameArg(const String& name) {
+  if (name.length() == 0 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0)
+    return false;
+  const char* base = name.c_str();
+  const char* slash = strrchr(base, '/');
+  base = slash ? slash + 1 : base;
+  if (strcmp(base, name.c_str()) != 0)
+    return false;
   return storage_is_photo_name(name.c_str(), nullptr);
 }
 
@@ -170,6 +177,21 @@ void enterWebMode() {
   mode = MODE_WEB;
 }
 
+bool tryReinitCamera() {
+  for (int i = 0; i < 5; i++) {
+    if (reinit_camera())
+      return true;
+    Serial.println("Camera reinit gagal, retry...");
+    delay(300);
+  }
+  return false;
+}
+
+void showCameraError() {
+  // Pesan error sederhana di TFT.
+  ui_show_web_pause();
+}
+
 void exitWebMode() {
   if (mode != MODE_WEB)
     return;
@@ -177,30 +199,23 @@ void exitWebMode() {
     return;
 
   Serial.println("WiFi client disconnected: kembali MODE_CAM");
-  server.stop();
-  serverStarted = false;
+  if (serverStarted) {
+    server.stop();
+    serverStarted = false;
+  }
   WiFi.setTxPower(WIFI_POWER_5dBm);
 
-  bool ok = false;
-  for (int i = 0; i < 5; i++) {
-    if (reinit_camera()) {
-      ok = true;
-      break;
-    }
-    Serial.println("Camera reinit gagal, retry...");
-    delay(300);
-  }
-
-  if (!ok) {
-    // Tetap coba lagi di poll berikutnya lewat pendingExit guard.
-    Serial.println("Camera reinit gagal total");
+  if (!tryReinitCamera()) {
+    Serial.println("Camera reinit gagal, akan retry...");
+    ui_show_camera_error("camera reinit failed");
+    // Tetap di MODE_WEB (server sudah stop) agar poll bisa retry dengan aman.
+    return;
   }
 
   // Bersihkan state UI/OSD agar layar kamera normal.
   osd_reset();
   ui_hide_list();
   mode = MODE_CAM;
-  pendingEnter = false;
 }
 
 }  // namespace
@@ -221,22 +236,30 @@ void web_portal_begin() {
 }
 
 void web_portal_poll() {
-  if (pendingEnter) {
-    pendingEnter = false;
-    enterWebMode();
-  }
-  if (pendingExit) {
-    // Hanya keluar kalau benar-benar tidak ada klien.
-    if (WiFi.softAPgetStationNum() == 0) {
-      pendingExit = false;
-      exitWebMode();
-    } else {
-      pendingExit = false; // masih ada klien lain
+  const uint8_t clients = WiFi.softAPgetStationNum();
+  pendingEnter = false;
+  pendingExit = false;
+
+  if (mode == MODE_CAM) {
+    if (clients > 0) {
+      enterWebMode();
     }
+    return;
   }
-  if (mode == MODE_WEB) {
-    server.handleClient();
+
+  // MODE_WEB
+  if (clients == 0) {
+    exitWebMode();
+    return;
   }
+
+  // Klien ada: kalau server sempat mati (recovery gagal), hidupkan lagi.
+  if (!serverStarted) {
+    server.begin();
+    serverStarted = true;
+    ui_show_web_pause();
+  }
+  server.handleClient();
 }
 
 DeviceMode web_portal_mode() { return mode; }

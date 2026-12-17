@@ -28,3 +28,6 @@ void ui_show_boot_info(const char* ssid, const char* pass, const char* ip);
 
 // Layar pause saat web file manager aktif.
 void ui_show_web_pause();
+
+// Layar error saat kamera gagal reinit.
+void ui_show_camera_error(const char* msg);

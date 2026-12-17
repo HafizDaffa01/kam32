@@ -180,3 +180,13 @@ void ui_show_web_pause() {
   draw_text_at(10, 130, "Someone is opening", 1);
   draw_text_at(10, 150, "the web", 1);
 }
+
+void ui_show_camera_error(const char* msg) {
+  tft.fillScreen(BLACK);
+  tft.setFont(&FreeMono8pt7b);
+  tft.setTextColor(WHITE, BLACK);
+  draw_text_at(10, 20, "CAM ERROR", 2);
+  tft.setTextSize(1);
+  draw_text_at(10, 80, msg ? msg : "camera reinit failed", 1);
+  draw_text_at(10, 110, "Retrying...", 1);
+}

@@ -25,9 +25,14 @@ bool is_photo_name(const char* name, uint32_t* number = nullptr) {
   base = base ? base + 1 : name;
 
   const size_t n = strlen(base);
-  if (n <= 8 || strncmp(base, "IMG_", 4) != 0 ||
-      strcmp(base + n - 4, ".JPG") != 0)
+  if (n != 12 || strncmp(base, "IMG_", 4) != 0 ||
+      strcmp(base + 8, ".JPG") != 0)
     return false;
+
+  for (size_t i = 4; i < 9; i++) {
+    if (base[i] < '0' || base[i] > '9')
+      return false;
+  }
 
   if (number)
     *number = (uint32_t)strtoul(base + 4, nullptr, 10);

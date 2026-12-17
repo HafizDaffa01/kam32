@@ -213,6 +213,7 @@ void loop() {
 
   // Mode web: kamera pause, server ditangani oleh web_portal_poll().
   if (web_portal_mode() == MODE_WEB) {
+    pendingSave = false;  // jangan simpan aksi lama setelah kembali dari web
     ui_update();
     delay(1);
     return;
