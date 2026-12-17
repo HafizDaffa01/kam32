@@ -2,6 +2,8 @@
 
 #include <LittleFS.h>
 
+#include "weblog.h"
+
 // SD (tidak dipakai, disimpan untuk referensi):
 // #include <SD.h>
 // #include <SPI.h>
@@ -148,14 +150,14 @@ bool init_storage() {
   } else {
     activeFs = nullptr;
     activeName = "none";
-    Serial.println("Storage: LittleFS tidak bisa dipakai");
+    weblog_println("Storage: LittleFS tidak bisa dipakai");
     return false;
   }
 
   nextPhoto = find_next_photo_number(*activeFs);
   refresh_free_kb();
 
-  Serial.printf("Storage: %s siap, foto berikutnya IMG_%05lu.JPG, free %luK\n",
+  weblog_printf("Storage: %s siap, foto berikutnya IMG_%05lu.JPG, free %luK\n",
                 activeName, (unsigned long)nextPhoto, (unsigned long)freeKb);
   return true;
 }
@@ -164,7 +166,7 @@ bool save_jpeg(const uint8_t* buf, size_t len) {
   lastSaved[0] = '\0';
 
   if (!activeFs) {
-    Serial.println("Storage: tidak aktif, simpan dilewati");
+    weblog_println("Storage: tidak aktif, simpan dilewati");
     return false;
   }
 
@@ -173,7 +175,7 @@ bool save_jpeg(const uint8_t* buf, size_t len) {
 
   File f = activeFs->open(path, FILE_WRITE);
   if (!f) {
-    Serial.printf("Storage: gagal buka %s\n", path);
+    weblog_printf("Storage: gagal buka %s\n", path);
     return false;
   }
 
@@ -181,7 +183,7 @@ bool save_jpeg(const uint8_t* buf, size_t len) {
   f.close();
 
   if (written != len) {
-    Serial.printf("Storage: tulis gagal %u/%u byte\n",
+    weblog_printf("Storage: tulis gagal %u/%u byte\n",
                   (unsigned)written, (unsigned)len);
     return false;
   }
@@ -191,7 +193,7 @@ bool save_jpeg(const uint8_t* buf, size_t len) {
 
   nextPhoto++;
   refresh_free_kb();
-  Serial.printf("Storage: tersimpan %s (%u byte), free %luK\n",
+  weblog_printf("Storage: tersimpan %s (%u byte), free %luK\n",
                 path, (unsigned)len, (unsigned long)freeKb);
   return true;
 }

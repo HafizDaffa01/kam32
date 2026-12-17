@@ -7,6 +7,7 @@
 
 #include "display.h"
 #include "storage.h"
+#include "weblog.h"
 
 using namespace Eloquent::Esp32cam;
 
@@ -64,7 +65,7 @@ bool camera_begin_configured() {
   camera.setQuality(15); // JPEG quality: 10 (best) .. 30 (low), makin kecil makin bagus
 
   if (!camera.begin()) {
-    Serial.println(camera.getErrorMessage());
+    weblog_printf("%s\n", camera.getErrorMessage().c_str());
     return false;
   }
 
@@ -82,7 +83,7 @@ void set_film_effect(FilmEffect effect) {
   currentEffect = effect;
   if (cameraReady)
     apply_effect(effect);
-  Serial.printf("Film effect: %s\n", film_effect_name(effect));
+  weblog_printf("Film effect: %s\n", film_effect_name(effect));
 }
 
 FilmEffect film_effect_current() {
@@ -106,11 +107,11 @@ const char* film_effect_name(FilmEffect effect) {
 
 void init_camera() {
   while (!camera_begin_configured()) {
-    Serial.println("Retry camera init...");
+    weblog_println("Retry camera init...");
     delay(200);
   }
 
-  Serial.println("The camera can be accessed!");
+  weblog_println("The camera can be accessed!");
 
   // Efek film jadul aktif sejak boot (tekan 't' di serial untuk ganti theme).
   set_film_effect(FILM_DEFAULT);
@@ -121,7 +122,7 @@ void deinit_camera() {
     return;
   esp_camera_deinit();
   cameraReady = false;
-  Serial.println("Camera deinit");
+  weblog_println("Camera deinit");
 }
 
 bool reinit_camera() {
@@ -132,7 +133,7 @@ bool reinit_camera() {
     return false;
 
   apply_effect(currentEffect);
-  Serial.printf("Camera reinit, effect: %s\n", film_effect_name(currentEffect));
+  weblog_printf("Camera reinit, effect: %s\n", film_effect_name(currentEffect));
   return true;
 }
 
@@ -142,7 +143,7 @@ bool take_picture(bool save) {
 
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
-    Serial.println("Fail to take a picture!");
+    weblog_println("Fail to take a picture!");
     return false;
   }
 
@@ -150,7 +151,7 @@ bool take_picture(bool save) {
     // Log detail hanya saat menyimpan, supaya Serial Monitor tidak banjir.
     uint16_t width = 0, height = 0;
     TJpgDec.getJpgSize(&width, &height, fb->buf, fb->len);
-    Serial.printf("Captured %ux%u, %u byte\n",
+    weblog_printf("Captured %ux%u, %u byte\n",
                   (unsigned)width, (unsigned)height, (unsigned)fb->len);
   }
 

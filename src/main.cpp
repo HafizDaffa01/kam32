@@ -9,7 +9,9 @@
 #include "splash.h"
 #include "storage.h"
 #include "ui.h"
+#include "version.h"
 #include "web_portal.h"
+#include "weblog.h"
 
 namespace {
 
@@ -181,6 +183,16 @@ void setup(void) {
   digitalWrite(FLASH, LOW);  // flash mati saat boot
 
   Serial.begin(115200);
+  Serial.println();
+  Serial.println(" _  __               _________  ");
+  Serial.println("| |/ /__ _ _ __ ___ |___ |___ \\ ");
+  Serial.println("| ' // _` | '_ ` _ \\  |_ \\ __) |");
+  Serial.println("| . | (_| | | | | | |___) / __/ ");
+  Serial.println("|_|\\_\\__,_|_| |_| |_|____|_____|");
+  Serial.println();
+  Serial.println("Made by: Hafiz Daffa Wahyutama @ 2026");
+  Serial.println(KAM32_VERSION);
+  weblog_begin();
 
   // TFT diinisialisasi lebih dulu supaya splash screen langsung tampil
   init_display();
