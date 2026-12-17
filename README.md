@@ -1,7 +1,7 @@
 # Kam32
 
-Kam32 is a small ESP32-CAM (AI-Thinker) camera project with a desktop controller.  
-The firmware captures JPEG photos, stores them on SD card (or LittleFS fallback), shows a live view/OSD on a TFT, and exposes a simple serial command protocol. The desktop GUI can list photos, fetch them over USB-serial, preview them, and save them locally.
+Kam32 is a small ESP32-CAM (AI-Thinker) camera project with a desktop controller and a built-in web interface.  
+The firmware captures JPEG photos, stores them on LittleFS, shows a live view/OSD on a TFT, exposes a simple serial command protocol, and serves a Wi-Fi AP web panel for managing photos and device settings. The desktop GUI can list photos, fetch them over USB-serial, preview them, and save them locally.
 
 This repository includes **two GUI implementations** with the same behavior:
 - `kam32_gui.py` — Python (PySide6) version
@@ -13,16 +13,23 @@ This repository includes **two GUI implementations** with the same behavior:
 .
 ├── src/                 # ESP32-CAM firmware (Arduino/PlatformIO)
 │   ├── main.cpp         # Serial command loop, baud handshake, control flow
-│   ├── camera.cpp/.h    # Camera capture + film effects
-│   ├── storage.cpp/.h   # SD/LittleFS storage, list/dump/clear, base64 dump
+│   ├── camera.cpp/.h    # Camera capture, resolution/quality + film effects
+│   ├── storage.cpp/.h   # LittleFS storage, stats, rename, retention policies
 │   ├── display.cpp/.h   # TFT init/drawing
-│   ├── ui.cpp/.h        # On-device UI/status/list screen
-│   └── osd.cpp/.h       # On-screen display overlay
+│   ├── ui.cpp/.h        # On-device UI/status/list screen + AP OFF indicator
+│   ├── osd.cpp/.h       # On-screen display overlay
+│   ├── settings.cpp/.h  # NVS-backed settings store (namespace "kam32")
+│   ├── web_portal.cpp/.h# Wi-Fi AP state machine + REST/API routes
+│   ├── web_ui.cpp/.h    # Web panel HTML/CSS/JS (PROGMEM)
+│   ├── weblog.cpp/.h    # RAM log ring buffer (mirrored to Serial)
+│   ├── flash.cpp/.h     # Flash LED control + persistence
+│   └── version.h        # Firmware version constant
 ├── include/             # PlatformIO include dir
 ├── docs/                # Design notes / plans
 ├── platformio.ini       # PlatformIO environment (esp32cam)
 ├── kam32_gui.py         # Desktop GUI (Python)
 ├── kam32_gui.cpp        # Desktop GUI (C++, single file)
+├── LICENSE              # MIT License
 └── README.md
 ```
 
@@ -30,14 +37,15 @@ This repository includes **two GUI implementations** with the same behavior:
 
 ### Firmware (ESP32-CAM)
 - Boots at **115200 baud** (serial monitor and control always start here).
-- Initializes the TFT, camera, and storage (SD preferred, LittleFS fallback).
+- Initializes the TFT, camera, and LittleFS storage.
+- Starts the Wi-Fi AP `Kam32-2.4Ghz` (default password `Kam32-josjis`, IP `192.168.4.1`) for the web interface; AP tx power is low while idle and raised when a web client connects. When a client connects, the camera is paused and the web server runs; when all clients disconnect, the camera reinitializes with the saved settings.
 - Accepts single-character/line commands over serial:
   - `s` — capture and save a photo
   - `l` — list stored photos (also toggles the on-device list view)
   - `p <n>` — dump photo `n` as base64 over serial
   - `c` — delete all stored photos
-  - `f` — toggle flash LED
-  - `t` — cycle film/theme effect
+  - `f` — toggle flash LED (persisted to NVS)
+  - `t` — cycle film effect: Default -> Negative -> Custom (persisted to NVS)
   - `h` — help
 - For photo transfer, the firmware supports a fast-baud handshake:
   - `SYN` -> `SYN-ACK`
@@ -133,19 +141,58 @@ The C++ GUI is intentionally a single `.cpp` file so it can be built directly wi
 - The C++ binary is dynamically linked against Qt6 on the build machine.
 - `photos/`, `.venv/`, `.pio/`, and build caches are ignored by git (see `.gitignore`).
 
-## Web Settings Panel (Wi-Fi AP)
+## Web Interface (Wi-Fi AP)
 
-Saat terhubung ke AP Kam32 (`http://192.168.4.1/`), halaman web menyediakan 4 tab:
+The firmware exposes an always-on Wi-Fi access point:
 
-- **Files** — file manager LittleFS: gauge storage, preview/download, multi-select delete, rename, batas maksimal foto (`max_photos`) dan auto-hapus foto tertua saat penuh (`auto_del`).
-- **Camera** — efek film (`Default`, `Negative`, `Custom` dengan brightness/contrast/saturation), resolusi (QVGA/CIF/VGA), quality JPEG, flash LED, serta toggle OSD/list/hint. Setting sensor disimpan di NVS dan baru berlaku setelah keluar web (kamera reinit); flash langsung berlaku.
-- **System** — info perangkat, ganti SSID/password AP (reboot otomatis), reboot, hapus semua foto, format LittleFS (setting NVS tidak ikut terhapus), backup/restore setting JSON.
-- **Status** — versi firmware, uptime, free heap/PSRAM, info storage, efek aktif, dan log viewer dari ring buffer RAM.
+- **SSID:** `Kam32-2.4Ghz` (default; can be changed from the web UI)
+- **Password:** `Kam32-josjis` (default; 8–63 characters)
+- **URL:** `http://192.168.4.1/`
 
-API JSON tersedia di `/api/settings`, `/api/settings/import`, `/api/files`, `/api/files/delete`, `/api/files/rename`, `/api/storage/delete-all`, `/api/storage/format`, `/api/system/reboot`, `/api/status`, dan `/api/logs`.
+The TFT shows the current SSID/password/IP on boot and while web mode is active. The camera and web server never run simultaneously: connecting a web client pauses the camera, and disconnecting (or closing the browser tab) reinitializes the camera with the saved settings.
 
-Semua setting disimpan di NVS namespace `kam32` sehingga bertahan setelah reboot. Auto-off AP idle (`ap_off_min`) mematikan AP setelah tidak ada klien web selama N menit; kamera dan perintah serial tetap jalan, dan AP menyala lagi setelah ESP32 di-restart. Perintah serial `t` dan `f` juga menyimpan pilihan ke NVS.
+### Tabs
+
+- **Files** — LittleFS file manager: storage gauge (used/free, photo count and total size), thumbnail preview, download, multi-select delete (with select-all), rename (`IMG_#####.JPG`), delete-all, and retention settings (`max_photos` = 0 for unlimited, `auto_del` = delete oldest photo when storage is full).
+- **Camera** — film effect (`Default` = B&W Vintage, `Negative`, `Custom` with adjustable brightness/contrast/saturation), resolution (`QVGA`, `CIF`, `VGA`), JPEG quality (10–63), flash LED toggle, and display/OSD settings (OSD storage, OSD FPS, bottom hint bar, list rows 1–19, list timeout 2–60s). Sensor settings are stored in NVS and applied after web mode ends (camera reinit); flash applies immediately.
+- **System** — device info (firmware version, SSID, IP, storage usage, photo count), change AP SSID/password (saves to NVS and reboots the ESP32), reboot, delete-all photos, format LittleFS (does not erase NVS settings), and backup/restore settings as JSON.
+- **Status** — firmware version, uptime, free heap/PSRAM, flash size, IP, AP SSID/client count/AP state, storage stats, active film effect/resolution/quality/flash, plus a log viewer fed by a 4 KB RAM ring buffer (auto-refreshes while the tab is open).
+
+### API
+
+JSON endpoints (all responses are JSON except `/api/logs`, file streams, and the HTML shell):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | Web panel HTML |
+| GET | `/api/settings` | Current settings JSON |
+| POST | `/api/settings` | Update settings (partial JSON; atomic, invalid → 400) |
+| POST | `/api/settings/import` | Restore settings JSON (atomic; unknown keys ignored) |
+| GET | `/api/files` | Storage stats + photo list |
+| POST | `/api/files/delete` | `{ "names": ["IMG_00001.JPG", ...] }` |
+| POST | `/api/files/rename` | `{ "from": "...", "to": "..." }` |
+| POST | `/api/storage/delete-all` | Delete all photos |
+| POST | `/api/storage/format` | `{ "confirm": true }` — format LittleFS |
+| POST | `/api/system/reboot` | Reboot ESP32 |
+| GET | `/api/status` | Device/status JSON |
+| GET | `/api/logs` | Log ring buffer (text/plain) |
+| GET | `/view?name=`, `/download?name=` | Stream/view photo |
+
+All settings live in NVS (`Preferences`, namespace `kam32`) and survive reboot; formatting LittleFS only removes photos. Invalid API values are rejected atomically with HTTP 400. Filenames are strictly validated as `IMG_#####.JPG`.
+
+### Settings fields
+
+`ap_ssid`, `ap_pass`, `film` (0 Default, 1 Negative, 2 Custom), `cus_bri` / `cus_con` / `cus_sat` (-2..2), `frame` (0 QVGA, 1 CIF, 2 VGA), `quality` (10..63), `flash`, `osd_stor`, `osd_fps`, `list_rows` (1..19), `list_to` (2..60 seconds), `hint`, `max_photos` (0 = off, up to 9999), `auto_del`, `ap_off_min` (0 = off, 1..240 minutes).
+
+### Notes
+
+- Changing AP SSID/password triggers an automatic reboot; reconnect to the new SSID afterwards.
+- `ap_off_min` turns the AP off after the configured number of minutes with no web client (camera and serial keep running). While AP is off, the TFT shows a persistent `AP OFF` indicator; restart the ESP32 to bring the AP back.
+- Serial commands `t` and `f` write to the same NVS settings, so web and serial stay in sync and choices survive reboot.
+- OSD/hint/list settings take effect when returning to camera mode; disabled OSD boxes are reclaimed by the camera image.
 
 ## License
 
-No license file is included in this repository yet. Add one if you plan to distribute the project.
+MIT License — see [LICENSE](LICENSE).
+
+Copyright (c) 2026 Hafiz Daffa Wahyutama
