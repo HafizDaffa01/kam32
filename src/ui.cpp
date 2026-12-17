@@ -2,6 +2,7 @@
 
 #include "display.h"
 #include "FreeMono8pt7b.h"
+#include "settings.h"
 #include "storage.h"
 
 namespace {
@@ -35,7 +36,8 @@ void draw_list() {
   tft.setTextColor(WHITE, BLACK);
 
   StorageEntry entries[19];
-  const uint32_t total = storage_entries(entries, 19);
+  const uint8_t rows = constrain(settings_get().list_rows, 1, 19);
+  const uint32_t total = storage_entries(entries, rows);
 
   char line[40];
   snprintf(line, sizeof(line), "PHOTOS %lu", (unsigned long)total);
@@ -46,7 +48,7 @@ void draw_list() {
     return;
   }
 
-  const uint32_t shown = total < 19 ? total : 19;
+  const uint32_t shown = total < rows ? total : rows;
   for (uint32_t i = 0; i < shown; i++) {
     snprintf(line, sizeof(line), "p %-3lu IMG_%05lu %luB",
              (unsigned long)entries[i].number,
@@ -69,6 +71,11 @@ void draw_hint() {
   tft.setFont(&FreeMono8pt7b);
   tft.setTextSize(1);
   tft.setTextColor(WHITE, BLACK);
+
+  if (!settings_get().hint) {
+    hintDirty = false;
+    return;
+  }
 
   // Sekat antar-item pakai karakter "|" (satu string, dicetak center).
   static const char HINT[] = "FLASH | THEME | LIST | CAPTURE";
@@ -93,7 +100,7 @@ void ui_status(const char* msg, uint32_t ms) {
 
 void ui_show_list() {
   listActive = true;
-  listUntil = millis() + UI_LIST_MS;
+  listUntil = millis() + (uint32_t)settings_get().list_to * 1000UL;
   draw_list();
 }
 

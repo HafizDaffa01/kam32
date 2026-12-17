@@ -89,6 +89,15 @@ small{color:#999}
 <div><label for="cam-sat">Saturation (-2..2)</label><input type="number" id="cam-sat" min="-2" max="2"></div>
 </div>
 </section>
+<section><h2>Display &amp; OSD</h2>
+<div class="grid">
+<div><label><input type="checkbox" id="cam-osdstor"> OSD storage</label></div>
+<div><label><input type="checkbox" id="cam-osdfps"> OSD FPS</label></div>
+<div><label><input type="checkbox" id="cam-hint"> Hint bar bawah</label></div>
+<div><label for="cam-listrows">List rows (1-19)</label><input type="number" id="cam-listrows" min="1" max="19"></div>
+<div><label for="cam-listto">List timeout (2-60 detik)</label><input type="number" id="cam-listto" min="2" max="60"></div>
+</div>
+</section>
 <button class="btn" id="cam-save">Simpan</button>
 </div>
 <div id="tab-system" class="panel">
@@ -204,6 +213,11 @@ async function loadCamera(){
     $('cam-bri').value=s.cus_bri;
     $('cam-con').value=s.cus_con;
     $('cam-sat').value=s.cus_sat;
+    $('cam-osdstor').checked=!!s.osd_stor;
+    $('cam-osdfps').checked=!!s.osd_fps;
+    $('cam-hint').checked=!!s.hint;
+    $('cam-listrows').value=s.list_rows;
+    $('cam-listto').value=s.list_to;
   }catch(e){showMsg($('cam-msg'),e.message,false)}
 }
 $('cam-save').onclick=async function(){
@@ -214,9 +228,11 @@ $('cam-save').onclick=async function(){
     frame:parseInt($('cam-frame').value,10),
     quality:n('cam-quality'),
     flash:$('cam-flash').checked,
-    cus_bri:n('cam-bri'),cus_con:n('cam-con'),cus_sat:n('cam-sat')
+    cus_bri:n('cam-bri'),cus_con:n('cam-con'),cus_sat:n('cam-sat'),
+    osd_stor:$('cam-osdstor').checked,osd_fps:$('cam-osdfps').checked,hint:$('cam-hint').checked,
+    list_rows:n('cam-listrows'),list_to:n('cam-listto')
   };
-  if(payload.quality===null||payload.cus_bri===null||payload.cus_con===null||payload.cus_sat===null){
+  if(payload.quality===null||payload.cus_bri===null||payload.cus_con===null||payload.cus_sat===null||payload.list_rows===null||payload.list_to===null){
     showMsg(m,'Isi semua angka dengan benar.',false);return;
   }
   try{await api('/api/settings','POST',payload);showMsg(m,'Tersimpan. Setting sensor berlaku setelah web ditutup.',true)}
