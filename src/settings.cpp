@@ -108,8 +108,9 @@ void settings_load() {
 
   String err;
   if (!settings_validate(s, err)) {
-    weblog_printf("Settings invalid (%s), fallback defaults\n", err.c_str());
-    fill_defaults(s);
+    // Per-key validation di atas sudah memakai default untuk nilai invalid;
+    // jangan reset seluruh config hanya karena satu key bermasalah.
+    weblog_printf("Settings invalid (%s)\n", err.c_str());
   }
   current = s;
 }

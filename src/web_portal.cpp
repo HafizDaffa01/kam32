@@ -491,7 +491,8 @@ void web_portal_poll() {
   // MODE_WEB
   if (clients == 0) {
     exitWebMode();
-    apIdleSince = millis();
+    if (mode == MODE_CAM)
+      apIdleSince = millis();
     return;
   }
 
