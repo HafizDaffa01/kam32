@@ -129,6 +129,11 @@ supaya bertahan setelah reboot.
   `special_effect=none` + `cus_bri/cus_con/cus_sat`. Serial `t` tetap
   memutar Default → Negative → Custom; bila `Custom` aktif, parameter custom
   dari NVS ikut diterapkan.
+- **Pemilik setting (keputusan builder):** serial `t` dan `f` menulis ke
+  setting NVS yang sama dengan web, sehingga pilihan bertahan setelah reboot
+  dan tampil konsisten di `GET /api/settings`. Saat boot, `init_camera()`
+  menerapkan `film` dari NVS (bukan hardcoded `FILM_DEFAULT`), dan GPIO4
+  flash diset sesuai `flash`.
 - Resolusi & quality disimpan di NVS; `camera_begin_configured()` memakai
   nilai tersebut. Perubahan berlaku saat keluar web (`reinit_camera()`);
   UI memberi catatan bahwa setting kamera aktif setelah web ditutup.
@@ -136,8 +141,10 @@ supaya bertahan setelah reboot.
   mengubah preset Default/Negative).
 - Flash: toggle langsung berlaku (GPIO4) dan disimpan sebagai `flash`;
   disinkronkan dengan perintah serial `f`.
-- Semua nilai di-clamp/di-validasi di server; respons error JSON 400 bila
-  input tidak valid.
+- Semua nilai di-clamp/di-validasi saat load NVS (nilai tersimpan invalid →
+  fallback default). Untuk request API yang invalid: **tolak seluruh request
+  dengan 400 dan jangan ubah setting apa pun** (atomik), respons
+  `{ "error": "..." }`.
 
 ### Tab System
 - Info perangkat: versi firmware, SSID AP aktif, IP, label storage, sisa/
@@ -149,13 +156,18 @@ supaya bertahan setelah reboot.
   (beri jeda singkat).
 - Back/restore: `GET /api/settings` mengembalikan semua setting JSON;
   `POST /api/settings/import` menerima JSON (parsial atau penuh), memvalidasi
-  tiap key, mengabaikan key tak dikenal, menyimpan, dan bila `ap_ssid`/
-  `ap_pass` berubah → reboot otomatis.
-- Auto-off AP: bila `ap_off_min > 0` dan berada di `MODE_CAM` tanpa klien
-  selama N menit, matikan AP (`WiFi.mode(WIFI_OFF)`/`softAPdisconnect`) dan
-  tampilkan status "AP OFF" di TFT. Kamera & serial tetap jalan; web tidak
-  bisa diakses sampai ESP32 di-restart. Timer reset saat ada klien/aktivitas
-  masuk lagi (sebelum AP mati).
+  tiap key secara atomik (satu key invalid → 400, tidak ada yang diterapkan),
+  mengabaikan key tak dikenal, menyimpan, dan bila `ap_ssid`/`ap_pass`
+  berubah → reboot otomatis.
+- Auto-off AP: bila `ap_off_min > 0` dan berada di `MODE_CAM` tanpa klien,
+  hitung mundur sejak boot atau sejak klien terakhir disconnect. Frame kamera
+  dan perintah serial **tidak** me-reset timer (aktivitas AP = koneksi
+  klien Wi-Fi saja); koneksi klien baru membatalkan/menahan timer selama
+  klien terhubung. Saat habis, matikan AP (`WiFi.mode(WIFI_OFF)`/
+  `softAPdisconnect`). Tampilkan indikator persisten **"AP OFF"** di bar
+  bawah TFT (menggantikan hint, tetap tampil walau `hint=false` sampai
+  restart). Kamera & serial tetap jalan; web tidak bisa diakses sampai ESP32
+  di-restart.
 
 ### Tab Status + log viewer
 - `GET /api/status`: versi firmware, uptime (`millis`), free heap, free
@@ -167,9 +179,12 @@ supaya bertahan setelah reboot.
   terlama tertimpa; tidak disimpan ke flash.
 
 ### Tab OSD / Tampilan
-- `osd_stor` & `osd_fps`: `draw_osd()` melewati kotak yang dinonaktifkan;
-  perubahan berlaku di mode kamera berikutnya (panggil `osd_reset()` saat
-  kembali dari web).
+- `osd_stor` & `osd_fps`: `draw_osd()` melewati kotak yang dinonaktifkan,
+  dan `osd_covers_block()` hanya me-reserve kotak yang aktif — area kotak
+  yang dimatikan **dipakai kembali oleh gambar kamera** (bukan lubang hitam).
+  Perubahan diterapkan di mode kamera berikutnya: saat kembali dari web,
+  `osd_reset()` dipanggil dan frame kamera berikutnya menggambar ulang area
+  tersebut, jadi tidak ada teks OSD lama yang tertinggal.
 - `list_rows`: jumlah entri foto yang digambar di layar list TFT
   (`draw_list()`), maks 19 karena ukuran layar.
 - `list_to`: durasi layar list full-screen (`UI_LIST_MS` → dari setting).
