@@ -125,7 +125,13 @@ small{color:#999}
 <div class="msg" id="sys-stor-msg"></div>
 </section>
 </div>
-<div id="tab-status" class="panel"><section><h2>Status</h2><p><small>Memuat...</small></p></section></div>
+<div id="tab-status" class="panel">
+<section><h2>Status Perangkat</h2><div id="status-info" class="grid"><small>Memuat...</small></div></section>
+<section><h2>Log</h2>
+<div class="row"><button class="btn ghost" id="status-refresh">Refresh</button><button class="btn ghost" id="status-clear">Clear Tampilan</button></div>
+<pre id="status-log"></pre>
+</section>
+</div>
 </main>
 <script>
 function $(id){return document.getElementById(id)}
@@ -276,6 +282,52 @@ $('sys-format').onclick=async function(){
   const m=$('sys-stor-msg');
   try{await api('/api/storage/format','POST',{confirm:true});showMsg(m,'LittleFS diformat.',true);loadSystem()}catch(e){showMsg(m,e.message,false)}
 };
+let statusTimer=null;
+function fmtUptime(ms){
+  let s=Math.floor((Number(ms)||0)/1000);
+  const d=Math.floor(s/86400);s%=86400;
+  const h=Math.floor(s/3600);s%=3600;
+  const m=Math.floor(s/60);s%=60;
+  return (d?d+'d ':'')+h+'h '+m+'m '+s+'s';
+}
+async function loadLogs(){
+  try{
+    const t=await api('/api/logs');
+    const pre=$('status-log');pre.textContent=t||'(kosong)';pre.scrollTop=pre.scrollHeight;
+  }catch(e){}
+}
+async function loadStatus(){
+  try{
+    const st=await api('/api/status');
+    const frames=['QVGA','CIF','VGA'];
+    $('status-info').innerHTML=
+      '<div><b>Versi</b><br>'+esc(st.version)+'</div>'+
+      '<div><b>Uptime</b><br>'+fmtUptime(st.uptime_ms)+'</div>'+
+      '<div><b>Free heap</b><br>'+fmtBytes(st.heap_free)+'</div>'+
+      '<div><b>Free PSRAM</b><br>'+fmtBytes(st.psram_free)+'</div>'+
+      '<div><b>Flash size</b><br>'+fmtBytes(st.flash_size)+'</div>'+
+      '<div><b>IP</b><br>'+esc(st.ip)+'</div>'+
+      '<div><b>SSID</b><br>'+esc(st.ap_ssid)+'</div>'+
+      '<div><b>Klien AP</b><br>'+st.ap_clients+'</div>'+
+      '<div><b>Status AP</b><br>'+(st.ap_off?'OFF':'ON')+'</div>'+
+      '<div><b>Storage</b><br>'+esc(st.storage.label)+' '+fmtBytes(st.storage.used)+' / '+fmtBytes(st.storage.total)+' (sisa '+fmtBytes(st.storage.free)+')</div>'+
+      '<div><b>Foto</b><br>'+st.storage.photo_count+' foto, '+fmtBytes(st.storage.photo_bytes)+'</div>'+
+      '<div><b>Efek aktif</b><br>'+esc(st.active.film_name)+'</div>'+
+      '<div><b>Frame</b><br>'+esc(frames[st.active.frame]||st.active.frame)+'</div>'+
+      '<div><b>Quality</b><br>'+st.active.quality+'</div>'+
+      '<div><b>Flash</b><br>'+(st.active.flash?'ON':'OFF')+'</div>';
+    await loadLogs();
+  }catch(e){$('status-info').innerHTML='<small>'+esc(e.message)+'</small>'}
+}
+$('status-refresh').onclick=loadStatus;
+$('status-clear').onclick=function(){$('status-log').textContent=''};
+function startStatusTimer(){
+  if(statusTimer)return;
+  statusTimer=setInterval(function(){
+    if($('tab-status').classList.contains('active'))loadStatus();
+  },2000);
+}
+function stopStatusTimer(){if(statusTimer){clearInterval(statusTimer);statusTimer=null}}
 document.querySelectorAll('nav button').forEach(function(b){
   b.addEventListener('click',function(){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.remove('active')});
@@ -284,6 +336,7 @@ document.querySelectorAll('nav button').forEach(function(b){
     if(b.dataset.tab==='tab-files')loadFiles();
     if(b.dataset.tab==='tab-camera')loadCamera();
     if(b.dataset.tab==='tab-system')loadSystem();
+    if(b.dataset.tab==='tab-status'){loadStatus();startStatusTimer();}else{stopStatusTimer();}
   });
 });
 window.addEventListener('load',function(){

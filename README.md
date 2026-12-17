@@ -133,6 +133,19 @@ The C++ GUI is intentionally a single `.cpp` file so it can be built directly wi
 - The C++ binary is dynamically linked against Qt6 on the build machine.
 - `photos/`, `.venv/`, `.pio/`, and build caches are ignored by git (see `.gitignore`).
 
+## Web Settings Panel (Wi-Fi AP)
+
+Saat terhubung ke AP Kam32 (`http://192.168.4.1/`), halaman web menyediakan 4 tab:
+
+- **Files** — file manager LittleFS: gauge storage, preview/download, multi-select delete, rename, batas maksimal foto (`max_photos`) dan auto-hapus foto tertua saat penuh (`auto_del`).
+- **Camera** — efek film (`Default`, `Negative`, `Custom` dengan brightness/contrast/saturation), resolusi (QVGA/CIF/VGA), quality JPEG, flash LED, serta toggle OSD/list/hint. Setting sensor disimpan di NVS dan baru berlaku setelah keluar web (kamera reinit); flash langsung berlaku.
+- **System** — info perangkat, ganti SSID/password AP (reboot otomatis), reboot, hapus semua foto, format LittleFS (setting NVS tidak ikut terhapus), backup/restore setting JSON.
+- **Status** — versi firmware, uptime, free heap/PSRAM, info storage, efek aktif, dan log viewer dari ring buffer RAM.
+
+API JSON tersedia di `/api/settings`, `/api/settings/import`, `/api/files`, `/api/files/delete`, `/api/files/rename`, `/api/storage/delete-all`, `/api/storage/format`, `/api/system/reboot`, `/api/status`, dan `/api/logs`.
+
+Semua setting disimpan di NVS namespace `kam32` sehingga bertahan setelah reboot. Auto-off AP idle (`ap_off_min`) mematikan AP setelah tidak ada klien web selama N menit; kamera dan perintah serial tetap jalan, dan AP menyala lagi setelah ESP32 di-restart. Perintah serial `t` dan `f` juga menyimpan pilihan ke NVS.
+
 ## License
 
 No license file is included in this repository yet. Add one if you plan to distribute the project.
