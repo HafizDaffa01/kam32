@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <TJpg_Decoder.h>
 #include <esp32cam.h>
+#include <esp_camera.h>
 
 #include "display.h"
 #include "storage.h"
@@ -12,6 +13,7 @@ using namespace Eloquent::Esp32cam;
 namespace {
 Cam camera;
 FilmEffect currentEffect = FILM_DEFAULT;
+bool cameraReady = false;
 
 // Reset semua parameter yang bisa diubah preset ke nilai default sensor,
 // supaya state tidak "bocor" dari preset sebelumnya (sensor_t menyimpan
@@ -55,6 +57,22 @@ void apply_effect(FilmEffect e) {
       break;
   }
 }
+
+bool camera_begin_configured() {
+  camera.aithinker();    // Select ESP32-CAM
+  camera.qvga();         // Resolution 320x240
+  camera.setQuality(15); // JPEG quality: 10 (best) .. 30 (low), makin kecil makin bagus
+
+  if (!camera.begin()) {
+    Serial.println(camera.getErrorMessage());
+    return false;
+  }
+
+  cameraReady = true;
+  TJpgDec.setJpgScale(1);            // Using scale 1:1
+  TJpgDec.setCallback(send_to_tft);  // Determine the callback function
+  return true;
+}
 }  // namespace
 
 void set_film_effect(FilmEffect effect) {
@@ -62,7 +80,8 @@ void set_film_effect(FilmEffect effect) {
     return;
 
   currentEffect = effect;
-  apply_effect(effect);
+  if (cameraReady)
+    apply_effect(effect);
   Serial.printf("Film effect: %s\n", film_effect_name(effect));
 }
 
@@ -86,24 +105,41 @@ const char* film_effect_name(FilmEffect effect) {
 }
 
 void init_camera() {
-  camera.aithinker();    // Select ESP32-CAM
-  camera.qvga();         // Resolution 320x240
-  camera.setQuality(15); // JPEG quality: 10 (best) .. 30 (low), makin kecil makin bagus
-
-  // Initialize the camera
-  while (!camera.begin())
-    Serial.println(camera.getErrorMessage());
+  while (!camera_begin_configured()) {
+    Serial.println("Retry camera init...");
+    delay(200);
+  }
 
   Serial.println("The camera can be accessed!");
 
   // Efek film jadul aktif sejak boot (tekan 't' di serial untuk ganti theme).
   set_film_effect(FILM_DEFAULT);
+}
 
-  TJpgDec.setJpgScale(1);            // Using scale 1:1
-  TJpgDec.setCallback(send_to_tft);  // Determine the callback function
+void deinit_camera() {
+  if (!cameraReady)
+    return;
+  esp_camera_deinit();
+  cameraReady = false;
+  Serial.println("Camera deinit");
+}
+
+bool reinit_camera() {
+  if (cameraReady)
+    return true;
+
+  if (!camera_begin_configured())
+    return false;
+
+  apply_effect(currentEffect);
+  Serial.printf("Camera reinit, effect: %s\n", film_effect_name(currentEffect));
+  return true;
 }
 
 bool take_picture(bool save) {
+  if (!cameraReady)
+    return false;
+
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
     Serial.println("Fail to take a picture!");

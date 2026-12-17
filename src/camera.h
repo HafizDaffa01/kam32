@@ -12,6 +12,12 @@ enum FilmEffect {
 // Inisialisasi kamera dan decoder JPEG.
 void init_camera();
 
+// Matikan kamera dan lepas buffer/frame buffer.
+void deinit_camera();
+
+// Nyalakan ulang kamera dan terapkan preset film yang sedang aktif.
+bool reinit_camera();
+
 // Terapkan preset efek film ke sensor dan jadikan sebagai efek aktif.
 void set_film_effect(FilmEffect effect);
 
