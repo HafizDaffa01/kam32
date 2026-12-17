@@ -29,6 +29,14 @@ void osd_init() {
   fpsWindowStart = millis();
 }
 
+void osd_reset() {
+  lastFps[0] = '\0';
+  lastStorage[0] = '\0';
+  frameCount = 0;
+  fps = 0;
+  fpsWindowStart = millis();
+}
+
 void osd_tick() {
   frameCount++;
 

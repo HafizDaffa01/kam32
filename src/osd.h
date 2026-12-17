@@ -5,6 +5,9 @@
 // Hitung posisi kotak OSD dan mulai jendela statistik FPS.
 void osd_init();
 
+// Paksa redraw OSD pada frame berikutnya.
+void osd_reset();
+
 // Catat satu frame yang sudah digambar, lalu perbarui FPS tiap 1 detik.
 void osd_tick();
 

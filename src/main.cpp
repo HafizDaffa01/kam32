@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <WiFi.h>
 #include <strings.h>
 
 #include "camera.h"
@@ -8,6 +9,7 @@
 #include "splash.h"
 #include "storage.h"
 #include "ui.h"
+#include "web_portal.h"
 
 namespace {
 
@@ -89,7 +91,9 @@ void handle_command(char* cmd) {
     return;
 
   if (c0 == 'l' && cmd[1] == '\0') {
-    if (ui_is_fullscreen()) {
+    if (web_portal_is_busy()) {
+      storage_list(Serial);  // web mode: kirim serial saja
+    } else if (ui_is_fullscreen()) {
       ui_hide_list();        // hide: tanpa kirim serial
     } else {
       storage_list(Serial);  // unhide: kirim serial + tampilkan
@@ -100,11 +104,13 @@ void handle_command(char* cmd) {
 
   if (c0 == 'c' && cmd[1] == '\0') {
     storage_clear(Serial);
-    ui_hide_list();
+    if (!web_portal_is_busy()) {
+      ui_hide_list();
 
-    char msg[32];
-    snprintf(msg, sizeof(msg), "Cleared %lu", (unsigned long)storage_last_cleared());
-    ui_status(msg);
+      char msg[32];
+      snprintf(msg, sizeof(msg), "Cleared %lu", (unsigned long)storage_last_cleared());
+      ui_status(msg);
+    }
     return;
   }
 
@@ -123,8 +129,12 @@ void poll_serial() {
     // 's' (huruf kecil) langsung eksekusi; 'S' kapital dicadangkan untuk
     // perintah handshake "SYN" (jangan dimakan oleh save).
     if (currentBaud == DEFAULT_BAUD && c == 's') {
-      pendingSave = true;
-      ui_hide_list();
+      if (web_portal_is_busy()) {
+        Serial.println("Busy: web mode active");
+      } else {
+        pendingSave = true;
+        ui_hide_list();
+      }
       cmdLen = 0;
       continue;
     }
@@ -133,16 +143,20 @@ void poll_serial() {
       flashOn = !flashOn;
       digitalWrite(FLASH, flashOn ? HIGH : LOW);
       Serial.printf("Flash: %s\n", flashOn ? "ON" : "OFF");
-      ui_hide_list();
-      ui_status(flashOn ? "Flash ON" : "Flash OFF");
+      if (!web_portal_is_busy()) {
+        ui_hide_list();
+        ui_status(flashOn ? "Flash ON" : "Flash OFF");
+      }
       cmdLen = 0;
       continue;
     }
 
     if (currentBaud == DEFAULT_BAUD && (c == 't' || c == 'T')) {
       const FilmEffect theme = film_effect_cycle();
-      ui_hide_list();
-      ui_status(film_effect_name(theme));
+      if (!web_portal_is_busy()) {
+        ui_hide_list();
+        ui_status(film_effect_name(theme));
+      }
       cmdLen = 0;
       continue;
     }
@@ -172,8 +186,12 @@ void setup(void) {
   init_display();
   boot_splash();
 
-  init_camera();
   init_storage();
+  web_portal_begin();
+  ui_show_boot_info(web_portal_ssid(), web_portal_pass(), WiFi.softAPIP().toString().c_str());
+  delay(5000);
+
+  init_camera();
 
   // Posisi kotak OSD + mulai hitung FPS setelah boot selesai
   osd_init();
@@ -190,7 +208,15 @@ void loop() {
     Serial.println("Revert baud 115200");
   }
 
+  web_portal_poll();
   poll_serial();
+
+  // Mode web: kamera pause, server ditangani oleh web_portal_poll().
+  if (web_portal_mode() == MODE_WEB) {
+    ui_update();
+    delay(1);
+    return;
+  }
 
   // Layar list full-screen: kamera dipause sampai timeout.
   if (ui_is_fullscreen()) {

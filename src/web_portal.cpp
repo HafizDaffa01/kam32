@@ -6,6 +6,7 @@
 #include <esp_wifi.h>
 
 #include "camera.h"
+#include "osd.h"
 #include "storage.h"
 #include "ui.h"
 
@@ -195,7 +196,8 @@ void exitWebMode() {
     Serial.println("Camera reinit gagal total");
   }
 
-  // Bersihkan state UI agar layar kamera normal.
+  // Bersihkan state UI/OSD agar layar kamera normal.
+  osd_reset();
   ui_hide_list();
   mode = MODE_CAM;
   pendingEnter = false;
