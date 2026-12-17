@@ -57,9 +57,10 @@ void handleRoot() {
   html += "<!doctype html><html><head><meta charset='utf-8'>";
   html += "<meta name='viewport' content='width=device-width,initial-scale=1'>";
   html += "<title>Kam32 Files</title>";
-  html += "<style>body{font-family:sans-serif;max-width:720px;margin:24px auto;padding:0 12px;}";
-  html += "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}";
-  html += "button{padding:6px 10px}</style></head><body>";
+  html += "<style>body{font-family:sans-serif;max-width:980px;margin:24px auto;padding:0 12px;}";
+  html += "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:middle}";
+  html += "img.thumb{width:120px;height:90px;object-fit:cover;border:1px solid #ccc;background:#eee}";
+  html += "button{padding:6px 10px}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}</style></head><body>";
   html += "<h2>Kam32 File Manager</h2>";
   html += "<p>Storage: LittleFS</p>";
 
@@ -70,7 +71,7 @@ void handleRoot() {
     return;
   }
 
-  html += "<table><tr><th>File</th><th>Size</th><th>Aksi</th></tr>";
+  html += "<table><tr><th>Preview</th><th>File</th><th>Size</th><th>Aksi</th></tr>";
   uint32_t count = 0;
   File entry = root.openNextFile();
   while (entry) {
@@ -84,15 +85,16 @@ void handleRoot() {
       uint32_t num = 0;
       if (storage_is_photo_name(base, &num)) {
         const String safe = htmlEscape(String(base));
-        html += "<tr><td>";
+        html += "<tr><td><a href='/view?name=" + safe + "' target='_blank'><img class='thumb' loading='lazy' src='/view?name=" + safe + "' alt='" + safe + "'></a></td><td>";
         html += safe;
         html += "</td><td>";
         html += String((unsigned)sz);
-        html += " B</td><td>";
-        html += "<a href='/download?name=" + safe + "'>Download</a> ";
+        html += " B</td><td><div class='actions'>";
+        html += "<a href='/view?name=" + safe + "' target='_blank'>Open</a>";
+        html += "<a href='/download?name=" + safe + "'>Download</a>";
         html += "<form method='POST' action='/delete' style='display:inline' onsubmit=\"return confirm('Hapus " + safe + "?')\">";
         html += "<input type='hidden' name='name' value='" + safe + "'>";
-        html += "<button type='submit'>Delete</button></form>";
+        html += "<button type='submit'>Delete</button></form></div>";
         html += "</td></tr>";
         count++;
       }
@@ -103,7 +105,7 @@ void handleRoot() {
   root.close();
 
   if (count == 0) {
-    html += "<tr><td colspan='3'>(kosong)</td></tr>";
+    html += "<tr><td colspan='4'>(kosong)</td></tr>";
   }
   html += "</table>";
   html += "<p>Total: " + String(count) + " foto</p>";
@@ -112,6 +114,31 @@ void handleRoot() {
   html += "</body></html>";
   server.send(200, "text/html", html);
   Serial.printf("WEB: / -> listed %lu foto\n", (unsigned long)count);
+}
+
+void handleView() {
+  if (!server.hasArg("name")) {
+    Serial.printf("WEB: GET /view (client %s) -> missing name\n", server.client().remoteIP().toString().c_str());
+    server.send(400, "text/plain", "missing name");
+    return;
+  }
+  const String name = server.arg("name");
+  if (!validPhotoNameArg(name)) {
+    Serial.printf("WEB: GET /view (client %s) -> invalid name '%s'\n", server.client().remoteIP().toString().c_str(), name.c_str());
+    server.send(400, "text/plain", "invalid name");
+    return;
+  }
+  Serial.printf("WEB: GET /view %s (client %s)\n", name.c_str(), server.client().remoteIP().toString().c_str());
+  const String path = "/" + name;
+  File f = LittleFS.open(path, "r");
+  if (!f) {
+    Serial.printf("WEB: /view %s -> not found\n", name.c_str());
+    server.send(404, "text/plain", "not found");
+    return;
+  }
+  Serial.printf("WEB: /view %s -> sending %u byte\n", name.c_str(), (unsigned)f.size());
+  server.streamFile(f, "image/jpeg");
+  f.close();
 }
 
 void handleDownload() {
@@ -244,6 +271,7 @@ void web_portal_begin() {
   WiFi.onEvent(onWiFiEvent);
 
   server.on("/", HTTP_GET, handleRoot);
+  server.on("/view", HTTP_GET, handleView);
   server.on("/download", HTTP_GET, handleDownload);
   server.on("/delete", HTTP_POST, handleDelete);
   server.on("/delete-all", HTTP_POST, handleDeleteAll);
