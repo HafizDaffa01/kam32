@@ -1,109 +1,193 @@
 # Kam32
 
-Kam32 is a small ESP32-CAM (AI-Thinker) camera project with a desktop controller and a built-in web interface.  
-The firmware captures JPEG photos, stores them on LittleFS, shows a live view/OSD on a TFT, exposes a simple serial command protocol, and serves a Wi-Fi AP web panel for managing photos and device settings. The desktop GUI can list photos, fetch them over USB-serial, preview them, and save them locally.
+**Bahasa Indonesia** | [English](README_EN.md)
 
-This repository includes **two GUI implementations** with the same behavior:
-- `kam32_gui.py` — Python (PySide6) version
-- `kam32_gui.cpp` — single-file C++ (Qt6 Widgets) version that builds into a native binary
+> **Tutorial:** <a href="TUTORIAL.md">Tutorial lengkap (English) — flashing, wiring, dan penggunaan</a> · <a href="TUTORIAL_ID.md">Tutorial lengkap (Bahasa Indonesia)</a>
 
-## Project structure
+Kam32 adalah proyek kamera ESP32-CAM (AI-Thinker) kecil dengan pengontrol desktop dan antarmuka web bawaan. Firmware mengambil foto JPEG, menyimpannya di LittleFS, menampilkan live view dan OSD di TFT, menyediakan protokol perintah serial sederhana, serta menjalankan panel web melalui Wi-Fi AP untuk mengelola foto dan pengaturan perangkat. GUI desktop dapat menampilkan daftar foto, mengambilnya lewat USB-serial, menampilkan pratinjau, dan menyimpannya secara lokal.
+
+Versi firmware saat ini adalah **v1.6**.
+
+## Fitur
+
+- **Firmware ESP32-CAM** — pengambilan JPEG, penyimpanan LittleFS, live view TFT dengan OSD, tampilan daftar, dan indikator status.
+- **Panel web Wi-Fi AP** — antarmuka bertab untuk file, pengaturan kamera, kontrol sistem, serta status/log.
+- **Kontrol serial** — perintah satu karakter ditambah handshake baud cepat untuk transfer foto.
+- **Penyimpanan pengaturan** — pengaturan disimpan di NVS (`Preferences`, namespace `kam32`) dan bertahan setelah reboot.
+- **Dua GUI desktop** dengan perilaku yang sama:
+  - `kam32_gui.py` — versi Python (PySide6)
+  - `kam32_gui.cpp` — versi C++ satu file (Qt6 Widgets) yang dibuild menjadi binary native
+- **Opsi panel tombol hardware** — firmware Arduino Nano ada di `nano_control/`.
+- **Rilis siap pakai** — binary ESP32-CAM dan Nano v1.6 ada di `release/`.
+
+## Struktur proyek
 
 ```text
 .
-├── src/                 # ESP32-CAM firmware (Arduino/PlatformIO)
-│   ├── main.cpp         # Serial command loop, baud handshake, control flow
-│   ├── camera.cpp/.h    # Camera capture, resolution/quality + film effects
-│   ├── storage.cpp/.h   # LittleFS storage, stats, rename, retention policies
-│   ├── display.cpp/.h   # TFT init/drawing
-│   ├── ui.cpp/.h        # On-device UI/status/list screen + AP OFF indicator
-│   ├── osd.cpp/.h       # On-screen display overlay
-│   ├── settings.cpp/.h  # NVS-backed settings store (namespace "kam32")
-│   ├── web_portal.cpp/.h# Wi-Fi AP state machine + REST/API routes
-│   ├── web_ui.cpp/.h    # Web panel HTML/CSS/JS (PROGMEM)
-│   ├── weblog.cpp/.h    # RAM log ring buffer (mirrored to Serial)
-│   ├── flash.cpp/.h     # Flash LED control + persistence
-│   └── version.h        # Firmware version constant
-├── include/             # PlatformIO include dir
-├── docs/                # Design notes / plans
-├── platformio.ini       # PlatformIO environment (esp32cam)
-├── kam32_gui.py         # Desktop GUI (Python)
-├── kam32_gui.cpp        # Desktop GUI (C++, single file)
-├── LICENSE              # MIT License
-└── README.md
+├── src/                  # Firmware ESP32-CAM (Arduino/PlatformIO)
+│   ├── main.cpp          # Loop perintah serial, handshake baud, alur kontrol
+│   ├── camera.cpp/.h     # Pengambilan kamera, resolusi/kualitas + efek film
+│   ├── storage.cpp/.h    # Penyimpanan LittleFS, statistik, rename, kebijakan retensi
+│   ├── display.cpp/.h    # Inisialisasi dan penggambaran TFT
+│   ├── ui.cpp/.h         # UI/status/daftar di perangkat + indikator AP OFF
+│   ├── osd.cpp/.h        # Overlay on-screen display
+│   ├── settings.cpp/.h   # Penyimpanan pengaturan berbasis NVS (namespace "kam32")
+│   ├── web_portal.cpp/.h # State machine Wi-Fi AP + route REST/API
+│   ├── web_ui.cpp/.h     # HTML/CSS/JS panel web (PROGMEM)
+│   ├── weblog.cpp/.h     # Ring buffer log di RAM (dicerminkan ke Serial)
+│   ├── flash.cpp/.h      # Kontrol flash LED + persistensi
+│   └── version.h         # Konstanta versi firmware
+├── include/              # Direktori include PlatformIO
+├── docs/                 # Catatan desain dan rencana implementasi
+├── nano_control/         # Firmware panel 4 tombol Arduino Nano
+├── release/              # File rilis v1.6 siap pakai
+├── platformio.ini        # Environment PlatformIO (esp32cam)
+├── kam32_gui.py          # GUI desktop (Python)
+├── kam32_gui.cpp         # GUI desktop (C++, satu file)
+├── TUTORIAL.md           # Tutorial lengkap (English)
+├── TUTORIAL_ID.md        # Tutorial lengkap (Bahasa Indonesia)
+├── README.md             # README (Bahasa Indonesia)
+├── README_EN.md          # README (English)
+└── LICENSE               # Lisensi MIT
 ```
 
-## How it works
+## Cara kerja
 
 ### Firmware (ESP32-CAM)
-- Boots at **115200 baud** (serial monitor and control always start here).
-- Initializes the TFT, camera, and LittleFS storage.
-- Starts the Wi-Fi AP `Kam32-2.4Ghz` (default password `Kam32-josjis`, IP `192.168.4.1`) for the web interface; AP tx power is low while idle and raised when a web client connects. When a client connects, the camera is paused and the web server runs; when all clients disconnect, the camera reinitializes with the saved settings.
-- Accepts single-character/line commands over serial:
-  - `s` — capture and save a photo
-  - `l` — list stored photos (also toggles the on-device list view)
-  - `p <n>` — dump photo `n` as base64 over serial
-  - `c` — delete all stored photos
-  - `f` — toggle flash LED (persisted to NVS)
-  - `t` — cycle film effect: Default -> Negative -> Custom (persisted to NVS)
-  - `h` — help
-- For photo transfer, the firmware supports a fast-baud handshake:
-  - `SYN` -> `SYN-ACK`
-  - `BAUD <rate>` -> `BAUD-ACK <rate>`, then switches baud
-  - After `p <n>` dump completes, firmware returns to 115200
-  - A watchdog reverts to 115200 if a fast baud is not confirmed (safety)
 
-### Photo transfer protocol
-When the GUI requests a photo (`p <n>`), the firmware streams:
+- Boot pada **baud 115200** (serial monitor dan kontrol selalu dimulai di sini).
+- Menginisialisasi TFT, kamera, dan penyimpanan LittleFS.
+- Menjalankan Wi-Fi AP `Kam32-2.4Ghz` (password default `Kam32-josjis`, IP `192.168.4.1`) untuk antarmuka web. Daya pancar AP rendah saat idle dan dinaikkan ketika klien web terhubung. Saat klien terhubung, kamera dijeda dan server web berjalan; ketika semua klien terputus, kamera diinisialisasi ulang dengan pengaturan yang tersimpan.
+- Menerima perintah satu karakter/baris lewat serial:
+
+  | Perintah | Aksi |
+  |---|---|
+  | `s` | Ambil dan simpan foto |
+  | `l` | Tampilkan daftar foto tersimpan (juga mengubah tampilan daftar di TFT) |
+  | `p <n>` | Dump foto `n` sebagai base64 lewat serial |
+  | `c` | Hapus semua foto tersimpan |
+  | `f` | Toggle flash LED (disimpan ke NVS) |
+  | `t` | Ganti efek film: Default -> Negative -> Custom (disimpan ke NVS) |
+  | `h` | Tampilkan bantuan |
+
+- Transfer foto memakai handshake baud cepat:
+  - `SYN` -> `SYN-ACK`
+  - `BAUD <rate>` -> `BAUD-ACK <rate>`, lalu firmware berpindah baud
+  - Setelah dump `p <n>` selesai, firmware kembali ke 115200
+  - Watchdog mengembalikan ke 115200 jika baud cepat tidak terkonfirmasi (keamanan)
+
+### Protokol transfer foto
+
+Ketika GUI meminta foto (`p <n>`), firmware mengalirkan:
+
 ```text
 -----BEGIN IMG_00001.JPG-----
-<base64 lines>
+<baris base64>
 -----END IMG_00001.JPG-----
 ```
-The GUI decodes the base64 payload into a JPEG, previews it, and auto-saves it to `./photos/`.
 
-### Desktop GUI
-Both GUIs provide the same workflow:
-1. Select a serial port and connect (DTR/RTS kept low so the ESP32-CAM does not reset into flashing mode).
-2. Send commands (`Save`, `List`, `Clear`, `Flash`, `Theme`, `Help`).
-3. Click a photo entry to fetch it. The GUI negotiates a faster baud (`460800` -> `921600`, with fallback) for transfer, then returns to `115200`.
-4. Preview the image and auto-save it to `./photos/` (or use "Save as...").
+GUI mendekode payload base64 menjadi JPEG, menampilkan pratinjau, dan menyimpannya otomatis ke `./photos/`.
 
-## Requirements
+### GUI desktop
+
+Kedua GUI menyediakan alur yang sama:
+
+1. Pilih port serial dan hubungkan (DTR/RTS ditahan rendah agar ESP32-CAM tidak reset ke mode flashing).
+2. Kirim perintah (`Save`, `List`, `Clear`, `Flash`, `Theme`, `Help`).
+3. Klik entri foto untuk mengambilnya. GUI menegosiasikan baud lebih cepat (`460800` -> `921600`, dengan fallback) untuk transfer, lalu kembali ke `115200`.
+4. Tampilkan pratinjau gambar dan simpan otomatis ke `./photos/` (atau gunakan **Save as...**).
+
+### Antarmuka web
+
+Firmware menjalankan Wi-Fi access point yang selalu aktif:
+
+- **SSID:** `Kam32-2.4Ghz` (default; bisa diubah dari UI web)
+- **Password:** `Kam32-josjis` (default; 8–63 karakter)
+- **URL:** `http://192.168.4.1/`
+
+TFT menampilkan SSID/password/IP saat boot dan selama mode web aktif. Kamera dan server web tidak pernah berjalan bersamaan: menghubungkan klien web menjeda kamera, dan memutus koneksi (atau menutup tab browser) menginisialisasi ulang kamera dengan pengaturan yang tersimpan.
+
+#### Tab
+
+- **Files** — manajer file LittleFS: grafik penyimpanan (terpakai/bebas, jumlah foto, total ukuran), pratinjau thumbnail, unduh, hapus multi-pilih (dengan pilih semua), rename (`IMG_#####.JPG`), hapus semua, dan pengaturan retensi (`max_photos` = 0 untuk tanpa batas, `auto_del` = hapus foto tertua saat penyimpanan penuh).
+- **Camera** — efek film (`Default` = B&W Vintage, `Negative`, `Custom` dengan kecerahan/kontras/saturasi yang bisa diatur), resolusi (`QVGA`, `CIF`, `VGA`), kualitas JPEG (10–63), toggle flash LED, dan pengaturan tampilan/OSD (OSD storage, OSD FPS, bottom hint bar, jumlah baris daftar 1–19, timeout daftar 2–60 detik). Pengaturan sensor disimpan di NVS dan diterapkan setelah mode web selesai (inisialisasi ulang kamera); flash berlaku langsung.
+- **System** — info perangkat (versi firmware, SSID, IP, penggunaan penyimpanan, jumlah foto), ubah SSID/password AP (disimpan ke NVS dan reboot ESP32), reboot, hapus semua foto, format LittleFS (tidak menghapus pengaturan NVS), serta backup/restore pengaturan dalam format JSON.
+- **Status** — versi firmware, uptime, heap/PSRAM bebas, ukuran flash, IP, SSID AP/jumlah klien/status AP, statistik penyimpanan, efek film/resolusi/kualitas/flash yang aktif, serta log viewer dari ring buffer RAM 4 KB (refresh otomatis selama tab terbuka).
+
+#### API
+
+Endpoint JSON (semua respons berupa JSON kecuali `/api/logs`, stream file, dan shell HTML):
+
+| Method | Path | Tujuan |
+|---|---|---|
+| GET | `/` | HTML panel web |
+| GET | `/api/settings` | JSON pengaturan saat ini |
+| POST | `/api/settings` | Perbarui pengaturan (JSON parsial; atomik, invalid -> 400) |
+| POST | `/api/settings/import` | Restore JSON pengaturan (atomik; key tak dikenal diabaikan) |
+| GET | `/api/files` | Statistik penyimpanan + daftar foto |
+| POST | `/api/files/delete` | `{ "names": ["IMG_00001.JPG", ...] }` |
+| POST | `/api/files/rename` | `{ "from": "...", "to": "..." }` |
+| POST | `/api/storage/delete-all` | Hapus semua foto |
+| POST | `/api/storage/format` | `{ "confirm": true }` — format LittleFS |
+| POST | `/api/system/reboot` | Reboot ESP32 |
+| GET | `/api/status` | JSON perangkat/status |
+| GET | `/api/logs` | Ring buffer log (text/plain) |
+| GET | `/view?name=`, `/download?name=` | Stream/tampilkan foto |
+
+Semua pengaturan tersimpan di NVS (`Preferences`, namespace `kam32`) dan bertahan setelah reboot; memformat LittleFS hanya menghapus foto. Nilai API yang invalid ditolak secara atomik dengan HTTP 400. Nama file divalidasi ketat dengan pola `IMG_#####.JPG`.
+
+#### Field pengaturan
+
+`ap_ssid`, `ap_pass`, `film` (0 Default, 1 Negative, 2 Custom), `cus_bri` / `cus_con` / `cus_sat` (-2..2), `frame` (0 QVGA, 1 CIF, 2 VGA), `quality` (10..63), `flash`, `osd_stor`, `osd_fps`, `list_rows` (1..19), `list_to` (2..60 detik), `hint`, `max_photos` (0 = nonaktif, maksimal 9999), `auto_del`, `ap_off_min` (0 = nonaktif, 1..240 menit).
+
+#### Catatan web
+
+- Mengubah SSID/password AP memicu reboot otomatis; sambungkan kembali ke SSID baru setelahnya.
+- `ap_off_min` mematikan AP setelah jumlah menit yang dikonfigurasi tanpa klien web (kamera dan serial tetap berjalan). Saat AP mati, TFT menampilkan indikator `AP OFF` secara permanen; restart ESP32 untuk menyalakan AP kembali.
+- Perintah serial `t` dan `f` menulis ke pengaturan NVS yang sama, sehingga web dan serial tetap sinkron dan pilihan bertahan setelah reboot.
+- Pengaturan OSD/hint/daftar berlaku saat kembali ke mode kamera; kotak OSD yang dinonaktifkan diambil kembali oleh gambar kamera.
+
+## Kebutuhan
 
 ### Firmware
-- [PlatformIO](https://platformio.org/) (CLI or VS Code extension)
-- ESP32-CAM (AI-Thinker) + USB-TTL adapter (as configured in `platformio.ini`)
 
-### Python GUI
+- [PlatformIO](https://platformio.org/) (CLI atau ekstensi VS Code)
+- ESP32-CAM (AI-Thinker) + adapter USB-TTL (sesuai konfigurasi di `platformio.ini`)
+
+### GUI Python
+
 - Python 3
-- Packages: `pyserial`, `Pillow`, `PySide6`
+- Paket: `pyserial`, `Pillow`, `PySide6`
 
-### C++ GUI
+### GUI C++
+
 - `g++` (C++17)
-- Qt6 Widgets development package (`Qt6Widgets` / `Qt6Core` / `Qt6Gui`)
-- POSIX/Linux serial headers (`termios`) — used for serial I/O (no `QtSerialPort` module required)
+- Paket pengembangan Qt6 Widgets (`Qt6Widgets` / `Qt6Core` / `Qt6Gui`)
+- Header serial POSIX/Linux (`termios`) — dipakai untuk I/O serial (tidak memerlukan modul `QtSerialPort`)
 
-## Build & run
+## Build & jalankan
 
 ### 1) Firmware (PlatformIO)
 
 Build:
+
 ```bash
 pio run
 ```
 
-Upload (adjust environment/port as needed):
+Upload (sesuaikan environment/port jika perlu):
+
 ```bash
 pio run -t upload
 ```
 
 Serial monitor (115200):
+
 ```bash
 pio device monitor -b 115200
 ```
 
-### 2) Python GUI
+### 2) GUI Python
 
 ```bash
 python3 -m venv .venv
@@ -111,219 +195,51 @@ python3 -m venv .venv
 ./.venv/bin/python kam32_gui.py
 ```
 
-### 3) C++ GUI (single-file build)
+### 3) GUI C++ (build satu file)
 
 ```bash
 g++ -std=c++17 -Wall -Wextra -O2 kam32_gui.cpp -o kam32_gui $(pkg-config --cflags --libs Qt6Widgets)
 ./kam32_gui
 ```
 
-The C++ GUI is intentionally a single `.cpp` file so it can be built directly with `g++` (no CMake/moc).
+GUI C++ sengaja dibuat satu file `.cpp` agar bisa dibuild langsung dengan `g++` (tanpa CMake atau moc).
 
-### 4) Release binaries
+### 4) Binary rilis
 
-Prebuilt release files for the current version (`v1.6`) are in `release/Kam32-v1.6-esp32cam/` (zipped as `release/Kam32-v1.6-esp32cam.zip`):
+File rilis siap pakai untuk versi saat ini (`v1.6`) ada di `release/Kam32-v1.6-esp32cam/` (dizip menjadi `release/Kam32-v1.6-esp32cam.zip`):
 
-- `Kam32-v1.6-esp32cam-merged.bin` — ESP32-CAM full flash image (offset `0x0`)
-- `firmware.bin`, `bootloader.bin`, `boot_app0.bin`, `partitions.bin` — ESP32-CAM split images
-- `nano_control-v1.6.hex` — Arduino Nano button-panel firmware
+- `Kam32-v1.6-esp32cam-merged.bin` — image flash lengkap ESP32-CAM (offset `0x0`)
+- `firmware.bin`, `bootloader.bin`, `boot_app0.bin`, `partitions.bin` — image terpisah ESP32-CAM
+- `nano_control-v1.6.hex` — firmware panel tombol Arduino Nano
 - `FLASHING.md` + `SHA256SUMS.txt`
 
-## Flashing Tutorial
+## Penggunaan singkat
 
-### ESP32-CAM (AI-Thinker, 4 MB flash, Arduino framework)
+1. Flash firmware dan hubungkan ESP32-CAM lewat USB-TTL.
+2. Buka salah satu GUI (`kam32_gui.py` atau `kam32_gui`).
+3. Klik **Refresh**, pilih port (misalnya `/dev/ttyUSB0`), lalu **Connect**.
+4. Gunakan tombol perintah:
+   - **Save (s)** — ambil dan simpan foto di perangkat
+   - **List (l)** — ambil daftar foto
+   - **Flash (f)** — toggle flash LED
+   - **Theme (t)** — ganti efek film
+   - **Clear (c)** — hapus semua foto (destruktif)
+   - **Help (h)** — tampilkan bantuan firmware
+5. Klik foto di daftar untuk mengunduh dan menampilkan pratinjaunya. Foto yang diunduh disimpan ke `./photos/`.
+6. Untuk memakai panel web, sambungkan ke jaringan Wi-Fi `Kam32-2.4Ghz` (password `Kam32-josjis`) dan buka `http://192.168.4.1/`.
 
-ESP32-CAM has no onboard USB; flash it through a USB-TTL adapter wired to UART0:
+Untuk diagram wiring, instruksi flashing, troubleshooting, dan panduan detail lainnya, baca [tutorial lengkap dalam Bahasa Indonesia](TUTORIAL_ID.md) atau <a href="TUTORIAL.md">tutorial lengkap dalam bahasa Inggris</a>.
 
-| USB-TTL | ESP32-CAM | Keterangan |
-|---|---|---|
-| TX | U0R (GPIO3) | silang TX/RX |
-| RX | U0T (GPIO1) | 3.3V logic |
-| GND | GND | common ground |
-| 5V | 5V | supply 5V (cukup kuat) |
+## Catatan
 
-Untuk masuk mode flash: hubungkan **GPIO0 ke GND** saat power-on/reset, lalu lepas setelah upload selesai dan reset board.
+- Baud kontrol default adalah **115200**. Baud cepat hanya dipakai saat transfer foto.
+- Jika negosiasi baud cepat gagal, GUI fallback ke baud yang lebih rendah/berfungsi; watchdog firmware kembali ke 115200 untuk keamanan.
+- Binary C++ ditautkan secara dinamis terhadap Qt6 di mesin build.
+- `photos/`, `.venv/`, `.pio/`, dan cache build diabaikan oleh git (lihat `.gitignore`).
+- Saat mode web aktif, perintah serial `s` mengembalikan `Busy: web mode active`; tutup semua klien web untuk kembali ke mode kamera.
 
-**Cara 1 — PlatformIO (dari source):**
-```bash
-pio run                                      # build
-pio run -t upload --upload-port /dev/ttyUSB0 # flash (pastikan GPIO0 ke GND saat mulai)
-```
-Build ada di `.pio/build/esp32cam/` (`bootloader.bin`, `partitions.bin`, `firmware.bin`).
+## Lisensi
 
-**Cara 2 — esptool (pakai file release, paling mudah):**
-```bash
-esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 460800 \
-  write_flash 0x0 release/Kam32-v1.6-esp32cam/Kam32-v1.6-esp32cam-merged.bin
-```
-
-**Cara 3 — esptool terpisah** (alamat flash):
-
-| File | Offset |
-|---|---|
-| `bootloader.bin` | `0x1000` |
-| `boot_app0.bin` | `0xe000` |
-| `partitions.bin` | `0x8000` |
-| `firmware.bin` (app saja) | `0x10000` |
-
-```bash
-esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 460800 write_flash \
-  0x1000 bootloader.bin 0xe000 boot_app0.bin 0x8000 partitions.bin 0x10000 firmware.bin
-```
-Gunakan `--flash_mode dio --flash_freq 40m --flash_size 4MB` bila perlu (sudah tertanam di header image).
-
-> ESP32 memakai format `.bin` (bukan `.hex`). Upload bisa juga lewat Arduino IDE dengan board **AI Thinker ESP32-CAM**, Flash Size 4MB, Partition Scheme Huge APP, jika source/board sudah disiapkan.
-
-### Arduino Nano (panel tombol `nano_control`)
-
-Firmware Nano ada di `nano_control/` (ATmega328P, 4 tombol: D2 `s`, D3 `l`, D4 `t`, D5 `f`). Saat upload Nano, **lepas kabel TX/RX ke ESP32** (atau tahan RESET ESP32) agar tidak bentrok.
-
-**Cara 1 — PlatformIO:**
-```bash
-cd nano_control
-pio run -t upload --upload-port /dev/ttyUSB1
-# Clone dengan bootloader lama (57600):
-pio run -e nano_old -t upload --upload-port /dev/ttyUSB1
-```
-
-**Cara 2 — avrdude / `.hex` release:**
-```bash
-avrdude -c arduino -p m328p -P /dev/ttyUSB1 -b 115200 \
-  -U flash:w:release/Kam32-v1.6-esp32cam/nano_control-v1.6.hex:i
-```
-Untuk Nano clone dengan bootloader lama, ganti `-b 115200` menjadi `-b 57600`. File `.hex` juga bisa diupload lewat Arduino IDE (paste/import hex) atau XLoader/AVRDUDESS.
-
-## Pinout & Wiring
-
-### ESP32-CAM ↔ TFT ILI9341 (SPI)
-
-Pin TFT mengikuti `src/config.h`:
-
-| Sinyal TFT | GPIO ESP32-CAM | Keterangan |
-|---|---|---|
-| SCK / CLK | GPIO14 | SPI clock |
-| MOSI / SDI | GPIO13 | SPI data ke TFT |
-| MISO / SDO | GPIO12 | SPI data dari TFT |
-| CS | GPIO15 | chip select |
-| DC / RS | GPIO2 | data/command |
-| RST | 3.3V / EN | tidak dikontrol firmware (tie high) |
-| LED / BL | 3.3V | backlight selalu nyala (tidak ada PWM) |
-| VCC | 3.3V | jangan 5V |
-| GND | GND | common ground |
-
-- MicroSD slot pada modul TFT tidak dipakai; `SD_CS` di `config.h` = GPIO33 hanya referensi (tidak diinisialisasi).
-- Pastikan modul TFT mendukung 3.3V logic.
-
-### ESP32-CAM ↔ kamera OV2640 (AI-Thinker, internal)
-
-Pin kamera sudah ditetapkan oleh board AI-Thinker (dari `EloquentEsp32cam` `aithinker()`):
-
-| Sinyal kamera | GPIO | Sinyal kamera | GPIO |
-|---|---|---|---|
-| D0 | 5 | D1 | 18 |
-| D2 | 19 | D3 | 21 |
-| D4 | 36 | D5 | 39 |
-| D6 | 34 | D7 | 35 |
-| XCLK | 0 | PCLK | 22 |
-| VSYNC | 25 | HREF | 23 |
-| SIOD (SDA) | 26 | SIOC (SCL) | 27 |
-| PWDN | 32 | RESET | tidak tersambung |
-
-- Flash LED onboard: **GPIO4** (active HIGH), dikontrol dari serial `f` atau tab Camera web.
-- UART0 untuk serial/Nano/USB-TTL: **GPIO1 (TX/U0T)** dan **GPIO3 (RX/U0R)**.
-- GPIO0 dipakai XCLK kamera sekaligus pin bootstrap; tarik ke GND hanya saat masuk mode flash.
-- Slot microSD onboard tidak dipakai (firmware hanya memakai LittleFS di flash internal).
-
-### Arduino Nano ↔ ESP32-CAM
-
-Mengikuti `nano_control/src/main.cpp`:
-
-| Nano | Terhubung ke | Keterangan |
-|---|---|---|
-| D2 | tombol 1 → GND | `s` simpan foto |
-| D3 | tombol 2 → GND | `l` list foto |
-| D4 | tombol 3 → GND | `t` cycle theme (Default/Negative/Custom) |
-| D5 | tombol 4 → GND | `f` toggle flash |
-| D1 (TX, 5V) | 1kΩ → ESP32 GPIO3 (U0R) | node 1k/2k juga dihubungkan ke GND via 2kΩ (pembagi 5V→3.3V) |
-| D0 (RX) | ESP32 GPIO1 (U0T) | langsung, 3.3V logic aman |
-| GND | ESP32 GND | common ground |
-| 5V | ESP32 5V / supply 5V | catu daya bersama |
-
-Tombol memakai `INPUT_PULLUP` (tidak perlu resistor eksternal). Skema pembagi pada TX Nano: `Nano D1 --[1k]--+-- ESP32 GPIO3`, titik tengah `+--[2k]-- GND`.
-
-## Usage
-
-1. Flash the firmware and connect the ESP32-CAM via USB-TTL.
-2. Open either GUI (`kam32_gui.py` or `kam32_gui`).
-3. Click **Refresh**, select the port (e.g. `/dev/ttyUSB0`), then **Connect**.
-4. Use the command buttons:
-   - **Save (s)** — capture and store a photo on the device
-   - **List (l)** — fetch the photo list
-   - **Flash (f)** — toggle the flash LED
-   - **Theme (t)** — cycle the film effect
-   - **Clear (c)** — delete all photos (destructive)
-   - **Help (h)** — print firmware help
-5. Click a photo in the list to download and preview it. Downloaded photos are saved to `./photos/`.
-
-## Notes
-
-- Default control baud is **115200**. Fast baud is used only during photo transfer.
-- If fast-baud negotiation fails, the GUI falls back to a lower/working baud; the firmware watchdog returns to 115200 for safety.
-- The C++ binary is dynamically linked against Qt6 on the build machine.
-- `photos/`, `.venv/`, `.pio/`, and build caches are ignored by git (see `.gitignore`).
-
-## Web Interface (Wi-Fi AP)
-
-The firmware exposes an always-on Wi-Fi access point:
-
-- **SSID:** `Kam32-2.4Ghz` (default; can be changed from the web UI)
-- **Password:** `Kam32-josjis` (default; 8–63 characters)
-- **URL:** `http://192.168.4.1/`
-
-The TFT shows the current SSID/password/IP on boot and while web mode is active. The camera and web server never run simultaneously: connecting a web client pauses the camera, and disconnecting (or closing the browser tab) reinitializes the camera with the saved settings.
-
-### Tabs
-
-- **Files** — LittleFS file manager: storage gauge (used/free, photo count and total size), thumbnail preview, download, multi-select delete (with select-all), rename (`IMG_#####.JPG`), delete-all, and retention settings (`max_photos` = 0 for unlimited, `auto_del` = delete oldest photo when storage is full).
-- **Camera** — film effect (`Default` = B&W Vintage, `Negative`, `Custom` with adjustable brightness/contrast/saturation), resolution (`QVGA`, `CIF`, `VGA`), JPEG quality (10–63), flash LED toggle, and display/OSD settings (OSD storage, OSD FPS, bottom hint bar, list rows 1–19, list timeout 2–60s). Sensor settings are stored in NVS and applied after web mode ends (camera reinit); flash applies immediately.
-- **System** — device info (firmware version, SSID, IP, storage usage, photo count), change AP SSID/password (saves to NVS and reboots the ESP32), reboot, delete-all photos, format LittleFS (does not erase NVS settings), and backup/restore settings as JSON.
-- **Status** — firmware version, uptime, free heap/PSRAM, flash size, IP, AP SSID/client count/AP state, storage stats, active film effect/resolution/quality/flash, plus a log viewer fed by a 4 KB RAM ring buffer (auto-refreshes while the tab is open).
-
-### API
-
-JSON endpoints (all responses are JSON except `/api/logs`, file streams, and the HTML shell):
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/` | Web panel HTML |
-| GET | `/api/settings` | Current settings JSON |
-| POST | `/api/settings` | Update settings (partial JSON; atomic, invalid → 400) |
-| POST | `/api/settings/import` | Restore settings JSON (atomic; unknown keys ignored) |
-| GET | `/api/files` | Storage stats + photo list |
-| POST | `/api/files/delete` | `{ "names": ["IMG_00001.JPG", ...] }` |
-| POST | `/api/files/rename` | `{ "from": "...", "to": "..." }` |
-| POST | `/api/storage/delete-all` | Delete all photos |
-| POST | `/api/storage/format` | `{ "confirm": true }` — format LittleFS |
-| POST | `/api/system/reboot` | Reboot ESP32 |
-| GET | `/api/status` | Device/status JSON |
-| GET | `/api/logs` | Log ring buffer (text/plain) |
-| GET | `/view?name=`, `/download?name=` | Stream/view photo |
-
-All settings live in NVS (`Preferences`, namespace `kam32`) and survive reboot; formatting LittleFS only removes photos. Invalid API values are rejected atomically with HTTP 400. Filenames are strictly validated as `IMG_#####.JPG`.
-
-### Settings fields
-
-`ap_ssid`, `ap_pass`, `film` (0 Default, 1 Negative, 2 Custom), `cus_bri` / `cus_con` / `cus_sat` (-2..2), `frame` (0 QVGA, 1 CIF, 2 VGA), `quality` (10..63), `flash`, `osd_stor`, `osd_fps`, `list_rows` (1..19), `list_to` (2..60 seconds), `hint`, `max_photos` (0 = off, up to 9999), `auto_del`, `ap_off_min` (0 = off, 1..240 minutes).
-
-### Notes
-
-- Changing AP SSID/password triggers an automatic reboot; reconnect to the new SSID afterwards.
-- `ap_off_min` turns the AP off after the configured number of minutes with no web client (camera and serial keep running). While AP is off, the TFT shows a persistent `AP OFF` indicator; restart the ESP32 to bring the AP back.
-- Serial commands `t` and `f` write to the same NVS settings, so web and serial stay in sync and choices survive reboot.
-- OSD/hint/list settings take effect when returning to camera mode; disabled OSD boxes are reclaimed by the camera image.
-
-## License
-
-MIT License — see [LICENSE](LICENSE).
+Lisensi MIT — lihat [LICENSE](LICENSE).
 
 Copyright (c) 2026 Hafiz Daffa Wahyutama
