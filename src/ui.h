@@ -26,8 +26,8 @@ bool ui_covers_block(int16_t x, int16_t y, uint16_t width);
 // Layar info boot (SSID/password/IP).
 void ui_show_boot_info(const char* ssid, const char* pass, const char* ip);
 
-// Layar pause saat web file manager aktif.
-void ui_show_web_pause();
+// Layar pause/info saat web file manager aktif.
+void ui_show_web_pause(const char* ssid, const char* pass, const char* ip);
 
 // Layar error saat kamera gagal reinit.
 void ui_show_camera_error(const char* msg);

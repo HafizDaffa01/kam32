@@ -169,7 +169,7 @@ void enterWebMode() {
   Serial.println("WiFi client connected: masuk MODE_WEB");
   WiFi.setTxPower(WIFI_POWER_19_5dBm);
   deinit_camera();
-  ui_show_web_pause();
+  ui_show_web_pause(kSsid, kPass, WiFi.softAPIP().toString().c_str());
   if (!serverStarted) {
     server.begin();
     serverStarted = true;
@@ -189,7 +189,7 @@ bool tryReinitCamera() {
 
 void showCameraError() {
   // Pesan error sederhana di TFT.
-  ui_show_web_pause();
+  ui_show_web_pause(kSsid, kPass, WiFi.softAPIP().toString().c_str());
 }
 
 void exitWebMode() {
@@ -257,7 +257,7 @@ void web_portal_poll() {
   if (!serverStarted) {
     server.begin();
     serverStarted = true;
-    ui_show_web_pause();
+    ui_show_web_pause(kSsid, kPass, WiFi.softAPIP().toString().c_str());
   }
   server.handleClient();
 }
