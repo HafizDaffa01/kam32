@@ -44,7 +44,34 @@ small{color:#999}
 </nav>
 <main>
 <div id="tab-files" class="panel active"><section><h2>Files</h2><p><small>Memuat...</small></p></section></div>
-<div id="tab-camera" class="panel"><section><h2>Camera</h2><p><small>Memuat...</small></p></section></div>
+<div id="tab-camera" class="panel">
+<section><h2>Kamera</h2>
+<div class="grid">
+<div><label for="cam-film">Efek film</label><select id="cam-film">
+<option value="0">Default (B&amp;W Vintage)</option>
+<option value="1">Negative</option>
+<option value="2">Custom</option>
+</select></div>
+<div><label for="cam-frame">Resolusi</label><select id="cam-frame">
+<option value="0">QVGA (320x240)</option>
+<option value="1">CIF (400x296)</option>
+<option value="2">VGA (640x480)</option>
+</select></div>
+<div><label for="cam-quality">Quality (10-63)</label><input type="number" id="cam-quality" min="10" max="63"></div>
+</div>
+<label><input type="checkbox" id="cam-flash"> Flash LED</label>
+<div class="msg" id="cam-msg"></div>
+<small>Setting kamera berlaku setelah web ditutup (kamera reinit). Flash langsung aktif.</small>
+</section>
+<section><h2>Custom Profile (untuk efek Custom)</h2>
+<div class="grid">
+<div><label for="cam-bri">Brightness (-2..2)</label><input type="number" id="cam-bri" min="-2" max="2"></div>
+<div><label for="cam-con">Contrast (-2..2)</label><input type="number" id="cam-con" min="-2" max="2"></div>
+<div><label for="cam-sat">Saturation (-2..2)</label><input type="number" id="cam-sat" min="-2" max="2"></div>
+</div>
+</section>
+<button class="btn" id="cam-save">Simpan</button>
+</div>
 <div id="tab-system" class="panel">
 <section><h2>Info Perangkat</h2><div id="sys-info" class="grid"><small>Memuat...</small></div></section>
 <section><h2>Wi-Fi AP</h2>
@@ -99,6 +126,34 @@ async function loadSystem(){
     $('sys-ssid').value=s.ap_ssid;$('sys-pass').value=s.ap_pass;
   }catch(e){$('sys-info').innerHTML='<small>'+esc(e.message)+'</small>'}
 }
+async function loadCamera(){
+  try{
+    const s=await api('/api/settings');
+    $('cam-film').value=String(s.film);
+    $('cam-frame').value=String(s.frame);
+    $('cam-quality').value=s.quality;
+    $('cam-flash').checked=!!s.flash;
+    $('cam-bri').value=s.cus_bri;
+    $('cam-con').value=s.cus_con;
+    $('cam-sat').value=s.cus_sat;
+  }catch(e){showMsg($('cam-msg'),e.message,false)}
+}
+$('cam-save').onclick=async function(){
+  const m=$('cam-msg');
+  const n=function(id){const v=parseInt($(id).value,10);return isNaN(v)?null:v};
+  const payload={
+    film:parseInt($('cam-film').value,10),
+    frame:parseInt($('cam-frame').value,10),
+    quality:n('cam-quality'),
+    flash:$('cam-flash').checked,
+    cus_bri:n('cam-bri'),cus_con:n('cam-con'),cus_sat:n('cam-sat')
+  };
+  if(payload.quality===null||payload.cus_bri===null||payload.cus_con===null||payload.cus_sat===null){
+    showMsg(m,'Isi semua angka dengan benar.',false);return;
+  }
+  try{await api('/api/settings','POST',payload);showMsg(m,'Tersimpan. Setting sensor berlaku setelah web ditutup.',true)}
+  catch(e){showMsg(m,e.message,false)}
+};
 $('sys-save-ap').onclick=async function(){
   const m=$('sys-ap-msg');showMsg(m,'Menyimpan...',true);
   try{const r=await api('/api/settings','POST',{ap_ssid:$('sys-ssid').value,ap_pass:$('sys-pass').value});
@@ -142,6 +197,7 @@ document.querySelectorAll('nav button').forEach(function(b){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.remove('active')});
     document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('active')});
     b.classList.add('active');$(b.dataset.tab).classList.add('active');
+    if(b.dataset.tab==='tab-camera')loadCamera();
     if(b.dataset.tab==='tab-system')loadSystem();
   });
 });
