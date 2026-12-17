@@ -185,10 +185,10 @@ void ui_show_web_pause(const char* ssid, const char* pass, const char* ip) {
   draw_text_at(10, 95, line, 1);
   draw_text_at(10, 115, "WiFi power: HIGH", 1);
 
-  draw_text_at(10, 155, "Kamera dipause", 1);
-  draw_text_at(10, 175, "sementara.", 1);
-  draw_text_at(10, 200, "File manager web", 1);
-  draw_text_at(10, 220, "sedang dipakai.", 1);
+  draw_text_at(10, 155, "Camera paused", 1);
+  draw_text_at(10, 175, "temporarily.", 1);
+  draw_text_at(10, 200, "Web file manager", 1);
+  draw_text_at(10, 220, "is in use.", 1);
 }
 
 void ui_show_camera_error(const char* msg) {
