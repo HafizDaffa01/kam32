@@ -43,7 +43,26 @@ small{color:#999}
 <button data-tab="tab-status">Status</button>
 </nav>
 <main>
-<div id="tab-files" class="panel active"><section><h2>Files</h2><p><small>Memuat...</small></p></section></div>
+<div id="tab-files" class="panel active">
+<section><h2>Storage</h2><div id="files-gauge" class="grid"><small>Memuat...</small></div></section>
+<section><h2>Kebijakan Penyimpanan</h2>
+<div class="grid">
+<div><label for="files-max">Batas maksimal foto (0 = off)</label><input type="number" id="files-max" min="0" max="9999"></div>
+<div><label style="margin-top:26px"><input type="checkbox" id="files-autodel"> Auto-hapus foto tertua saat penuh</label></div>
+</div>
+<button class="btn" id="files-save-policy">Simpan Kebijakan</button>
+<div class="msg" id="files-policy-msg"></div>
+</section>
+<section><h2>Foto</h2>
+<div class="row" style="margin-bottom:8px">
+<button class="btn ghost" id="files-refresh">Refresh</button>
+<button class="btn danger" id="files-delete-selected">Delete Selected</button>
+<label style="margin:0"><input type="checkbox" id="files-selectall"> Select all</label>
+</div>
+<table><thead><tr><th></th><th>Preview</th><th>File</th><th>Size</th><th>Aksi</th></tr></thead><tbody id="files-body"></tbody></table>
+<div class="msg" id="files-msg"></div>
+</section>
+</div>
 <div id="tab-camera" class="panel">
 <section><h2>Kamera</h2>
 <div class="grid">
@@ -126,6 +145,55 @@ async function loadSystem(){
     $('sys-ssid').value=s.ap_ssid;$('sys-pass').value=s.ap_pass;
   }catch(e){$('sys-info').innerHTML='<small>'+esc(e.message)+'</small>'}
 }
+async function loadFiles(){
+  try{
+    const d=await api('/api/files');
+    const st=d.storage;
+    const pct=st.total>0?Math.round(st.used*100/st.total):0;
+    $('files-gauge').innerHTML=
+      '<div><b>Terpakai</b><br>'+fmtBytes(st.used)+' / '+fmtBytes(st.total)+' ('+pct+'%)</div>'+
+      '<div><b>Sisa</b><br>'+fmtBytes(st.free)+'</div>'+
+      '<div><b>Foto</b><br>'+st.photo_count+' foto, '+fmtBytes(st.photo_bytes)+'</div>';
+    let html='';
+    d.files.forEach(function(f){
+      const n=esc(f.name),u=encodeURIComponent(f.name);
+      html+='<tr><td><input type="checkbox" class="file-cb" value="'+n+'"></td>'+
+        '<td><a href="/view?name='+u+'" target="_blank"><img class="thumb" loading="lazy" src="/view?name='+u+'" alt="'+n+'"></a></td>'+
+        '<td>'+n+'</td><td>'+fmtBytes(f.size)+'</td>'+
+        '<td><div class="row"><a href="/download?name='+u+'">Download</a>'+
+        '<button class="btn ghost" style="margin:0;padding:5px 8px" onclick="renameFile(\''+n+'\')">Rename</button></div></td></tr>';
+    });
+    if(!html)html='<tr><td colspan="5"><small>(kosong)</small></td></tr>';
+    $('files-body').innerHTML=html;
+    $('files-selectall').checked=false;
+    const s=await api('/api/settings');
+    $('files-max').value=s.max_photos;
+    $('files-autodel').checked=!!s.auto_del;
+  }catch(e){showMsg($('files-msg'),e.message,false)}
+}
+window.renameFile=async function(name){
+  const to=(prompt('Nama baru (IMG_#####.JPG):',name)||'').trim();
+  if(!to||to===name)return;
+  const m=$('files-msg');
+  try{await api('/api/files/rename','POST',{from:name,to:to});showMsg(m,'Renamed '+name+' -> '+to,true);loadFiles()}catch(e){showMsg(m,e.message,false)}
+};
+$('files-refresh').onclick=loadFiles;
+$('files-selectall').onchange=function(){
+  document.querySelectorAll('.file-cb').forEach(function(cb){cb.checked=$('files-selectall').checked});
+};
+$('files-delete-selected').onclick=async function(){
+  const names=[];document.querySelectorAll('.file-cb:checked').forEach(function(cb){names.push(cb.value)});
+  const m=$('files-msg');
+  if(!names.length){showMsg(m,'Pilih foto dulu.',false);return;}
+  if(!confirm('Hapus '+names.length+' foto terpilih?'))return;
+  try{const r=await api('/api/files/delete','POST',{names:names});showMsg(m,'Dihapus '+r.deleted+' foto.',true);loadFiles()}catch(e){showMsg(m,e.message,false)}
+};
+$('files-save-policy').onclick=async function(){
+  const m=$('files-policy-msg');
+  const v=parseInt($('files-max').value,10);
+  if(isNaN(v)||v<0||v>9999){showMsg(m,'max_photos harus 0-9999',false);return;}
+  try{await api('/api/settings','POST',{max_photos:v,auto_del:$('files-autodel').checked});showMsg(m,'Kebijakan tersimpan.',true)}catch(e){showMsg(m,e.message,false)}
+};
 async function loadCamera(){
   try{
     const s=await api('/api/settings');
@@ -197,12 +265,13 @@ document.querySelectorAll('nav button').forEach(function(b){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.remove('active')});
     document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('active')});
     b.classList.add('active');$(b.dataset.tab).classList.add('active');
+    if(b.dataset.tab==='tab-files')loadFiles();
     if(b.dataset.tab==='tab-camera')loadCamera();
     if(b.dataset.tab==='tab-system')loadSystem();
   });
 });
 window.addEventListener('load',function(){
-  const init=new CustomEvent('tab-files');document.dispatchEvent(init);
+  loadFiles();
 });
 </script>
 </body></html>)HTML";
