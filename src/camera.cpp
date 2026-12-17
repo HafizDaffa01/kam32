@@ -1,0 +1,131 @@
+#include "camera.h"
+
+#include <Arduino.h>
+#include <TJpg_Decoder.h>
+#include <esp32cam.h>
+
+#include "display.h"
+#include "storage.h"
+
+using namespace Eloquent::Esp32cam;
+
+namespace {
+Cam camera;
+FilmEffect currentEffect = FILM_DEFAULT;
+
+// Reset semua parameter yang bisa diubah preset ke nilai default sensor,
+// supaya state tidak "bocor" dari preset sebelumnya (sensor_t menyimpan
+// nilai terakhir, tidak auto-reset).
+void reset_sensor(sensor_t* s) {
+  s->set_special_effect(s, 0);   // 0 = none
+  s->set_saturation(s, 0);
+  s->set_contrast(s, 0);
+  s->set_brightness(s, 0);
+  s->set_ae_level(s, 0);         // exposure compensation 0
+  s->set_whitebal(s, 1);         // AWB auto
+  s->set_awb_gain(s, 1);         // AWB gain auto
+  s->set_wb_mode(s, 0);          // 0 = auto
+}
+
+// Terapkan satu preset: reset dulu, baru override parameter yang relevan.
+void apply_effect(FilmEffect e) {
+  sensor_t* s = camera.sensor;
+  if (!s)
+    return;
+
+  reset_sensor(s);
+
+  switch (e) {
+    case FILM_NEGATIVE:
+      // Warna terbalik seperti klise/negatif roll film (inverted).
+      s->set_special_effect(s, 1);   // 1 = negative (OV2640)
+      break;
+
+    case FILM_COOL:
+      // Kebiruan antique, dingin dan sedikit pudar.
+      s->set_special_effect(s, 5);   // 5 = blueish
+      s->set_saturation(s, -1);
+      break;
+
+    case FILM_DEFAULT:
+    default:
+      // B&W Vintage: grayscale + kontras sedikit naik.
+      s->set_special_effect(s, 2);   // 2 = grayscale
+      s->set_contrast(s, 1);
+      break;
+  }
+}
+}  // namespace
+
+void set_film_effect(FilmEffect effect) {
+  if (effect < FILM_DEFAULT || effect >= FILM_COUNT)
+    return;
+
+  currentEffect = effect;
+  apply_effect(effect);
+  Serial.printf("Film effect: %s\n", film_effect_name(effect));
+}
+
+FilmEffect film_effect_current() {
+  return currentEffect;
+}
+
+FilmEffect film_effect_cycle() {
+  FilmEffect next = (FilmEffect)((currentEffect + 1) % FILM_COUNT);
+  set_film_effect(next);
+  return next;
+}
+
+const char* film_effect_name(FilmEffect effect) {
+  switch (effect) {
+    case FILM_NEGATIVE:   return "Negative";
+    case FILM_COOL:       return "Cool Antique";
+    case FILM_DEFAULT:
+    default:              return "Default";
+  }
+}
+
+void init_camera() {
+  camera.aithinker();    // Select ESP32-CAM
+  camera.qvga();         // Resolution 320x240
+  camera.setQuality(15); // JPEG quality: 10 (best) .. 30 (low), makin kecil makin bagus
+
+  // Initialize the camera
+  while (!camera.begin())
+    Serial.println(camera.getErrorMessage());
+
+  Serial.println("The camera can be accessed!");
+
+  // Efek film jadul aktif sejak boot (tekan 't' di serial untuk ganti theme).
+  set_film_effect(FILM_DEFAULT);
+
+  TJpgDec.setJpgScale(1);            // Using scale 1:1
+  TJpgDec.setCallback(send_to_tft);  // Determine the callback function
+}
+
+bool take_picture(bool save) {
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) {
+    Serial.println("Fail to take a picture!");
+    return false;
+  }
+
+  if (save) {
+    // Log detail hanya saat menyimpan, supaya Serial Monitor tidak banjir.
+    uint16_t width = 0, height = 0;
+    TJpgDec.getJpgSize(&width, &height, fb->buf, fb->len);
+    Serial.printf("Captured %ux%u, %u byte\n",
+                  (unsigned)width, (unsigned)height, (unsigned)fb->len);
+  }
+
+  // Draw on (0,0) -> run the callback function
+  TJpgDec.drawJpg(0, 0, fb->buf, fb->len);
+
+  if (save)
+    save_jpeg(fb->buf, fb->len);
+
+  // Free the memory (buffer harus masih valid saat save_jpeg dipanggil)
+  esp_camera_fb_return(fb);
+
+  return true;
+}

@@ -1,0 +1,35 @@
+# Build artifacts (PlatformIO / C++)
+.pio/
+*.o
+*.obj
+*.elf
+*.bin
+*.hex
+kam32_gui
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Generated/runtime data
+photos/
+
+# Local tool / editor caches
+.cache/
+.superpowers/
+.vscode/
+.idea/
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Machine-specific / local
+compile_commands.json
+/photo.jpeg
