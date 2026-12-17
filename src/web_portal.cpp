@@ -104,13 +104,15 @@ void handleStatus() {
   doc["ap_ssid"] = s.ap_ssid;
   doc["ap_clients"] = WiFi.softAPgetStationNum();
   doc["ap_off"] = false;
+  StorageStats stats;
+  storage_stats(stats);
   JsonObject st = doc["storage"].to<JsonObject>();
   st["label"] = storage_label();
-  st["total"] = 0;
-  st["used"] = 0;
-  st["free"] = 0;
-  st["photo_count"] = 0;
-  st["photo_bytes"] = 0;
+  st["total"] = stats.total_bytes;
+  st["used"] = stats.used_bytes;
+  st["free"] = stats.free_bytes;
+  st["photo_count"] = stats.photo_count;
+  st["photo_bytes"] = stats.photo_bytes;
   JsonObject ac = doc["active"].to<JsonObject>();
   ac["film"] = s.film;
   ac["film_name"] = film_effect_name((FilmEffect)s.film);
@@ -124,6 +126,80 @@ void handleStatus() {
 
 void handleLogs() {
   server.send(200, "text/plain", weblog_snapshot());
+}
+
+void handleFilesGet() {
+  JsonDocument doc;
+  StorageStats stats;
+  storage_stats(stats);
+  JsonObject st = doc["storage"].to<JsonObject>();
+  st["label"] = storage_label();
+  st["total"] = stats.total_bytes;
+  st["used"] = stats.used_bytes;
+  st["free"] = stats.free_bytes;
+  st["photo_count"] = stats.photo_count;
+  st["photo_bytes"] = stats.photo_bytes;
+
+  JsonArray files = doc["files"].to<JsonArray>();
+  File root = LittleFS.open("/");
+  if (root) {
+    File entry = root.openNextFile();
+    while (entry) {
+      if (!entry.isDirectory()) {
+        char nameBuf[32];
+        const char* nm = entry.name();
+        snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+        const char* base = strrchr(nameBuf, '/');
+        base = base ? base + 1 : nameBuf;
+        uint32_t num = 0;
+        if (storage_is_photo_name(base, &num)) {
+          JsonObject f = files.add<JsonObject>();
+          f["name"] = base;
+          f["number"] = num;
+          f["size"] = (uint32_t)entry.size();
+        }
+      }
+      entry.close();
+      entry = root.openNextFile();
+    }
+    root.close();
+  }
+
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleStorageDeleteAll() {
+  weblog_printf("WEB: POST /api/storage/delete-all (client %s)\n",
+                server.client().remoteIP().toString().c_str());
+  const uint32_t count = storage_delete_all();
+  weblog_printf("WEB: /api/storage/delete-all -> deleted %lu foto\n",
+                (unsigned long)count);
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["deleted"] = count;
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleStorageFormat() {
+  if (!server.hasArg("plain")) {
+    sendJsonError(400, "confirm wajib true");
+    return;
+  }
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err || !doc["confirm"].is<bool>() || !doc["confirm"].as<bool>()) {
+    sendJsonError(400, "confirm wajib true");
+    return;
+  }
+  if (!storage_format()) {
+    sendJsonError(500, "format LittleFS gagal");
+    return;
+  }
+  server.send(200, "application/json", "{\"ok\":true}");
 }
 
 void handleView() {
@@ -292,6 +368,9 @@ void web_portal_begin() {
   server.on("/api/system/reboot", HTTP_POST, handleReboot);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/logs", HTTP_GET, handleLogs);
+  server.on("/api/files", HTTP_GET, handleFilesGet);
+  server.on("/api/storage/delete-all", HTTP_POST, handleStorageDeleteAll);
+  server.on("/api/storage/format", HTTP_POST, handleStorageFormat);
   server.onNotFound([]() {
     weblog_printf("WEB: %s %s (client %s) -> 404\n",
                   (server.method() == HTTP_GET ? "GET" : "REQ"),

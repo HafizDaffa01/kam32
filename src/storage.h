@@ -36,6 +36,20 @@ bool storage_exists(const char* name);
 // Validasi nama foto (IMG_#####.JPG). Opsional mengembalikan nomor.
 bool storage_is_photo_name(const char* name, uint32_t* number = nullptr);
 
+struct StorageStats {
+  uint32_t total_bytes;
+  uint32_t used_bytes;
+  uint32_t free_bytes;
+  uint32_t photo_count;
+  uint32_t photo_bytes;
+};
+
+// Statistik LittleFS + jumlah/total ukuran foto.
+void storage_stats(StorageStats& out);
+
+// Format LittleFS (foto hilang; settings NVS tidak disentuh).
+bool storage_format();
+
 // Entri untuk ditampilkan di TFT.
 struct StorageEntry {
   uint32_t number;

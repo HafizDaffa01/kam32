@@ -212,6 +212,52 @@ bool storage_is_photo_name(const char* name, uint32_t* number) {
   return is_photo_name(name, number);
 }
 
+void storage_stats(StorageStats& out) {
+  memset(&out, 0, sizeof(out));
+  if (!activeFs)
+    return;
+
+  out.total_bytes = LittleFS.totalBytes();
+  out.used_bytes = LittleFS.usedBytes();
+  out.free_bytes = (out.total_bytes >= out.used_bytes)
+                       ? (out.total_bytes - out.used_bytes)
+                       : 0;
+
+  File root = activeFs->open("/");
+  if (!root)
+    return;
+
+  File entry = root.openNextFile();
+  while (entry) {
+    if (!entry.isDirectory()) {
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      uint32_t number = 0;
+      if (is_photo_name(nameBuf, &number)) {
+        out.photo_count++;
+        out.photo_bytes += (uint32_t)entry.size();
+      }
+    }
+    entry.close();
+    entry = root.openNextFile();
+  }
+  root.close();
+}
+
+bool storage_format() {
+  if (!activeFs)
+    return false;
+  if (!LittleFS.format())
+    return false;
+  if (!LittleFS.begin(true))
+    return false;
+  nextPhoto = 1;
+  refresh_free_kb();
+  weblog_println("Storage: LittleFS diformat");
+  return true;
+}
+
 void storage_list(Print& out) {
   if (!activeFs) {
     out.println("Storage tidak aktif");

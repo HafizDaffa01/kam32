@@ -45,7 +45,31 @@ small{color:#999}
 <main>
 <div id="tab-files" class="panel active"><section><h2>Files</h2><p><small>Memuat...</small></p></section></div>
 <div id="tab-camera" class="panel"><section><h2>Camera</h2><p><small>Memuat...</small></p></section></div>
-<div id="tab-system" class="panel"><section><h2>System</h2><p><small>Memuat...</small></p></section></div>
+<div id="tab-system" class="panel">
+<section><h2>Info Perangkat</h2><div id="sys-info" class="grid"><small>Memuat...</small></div></section>
+<section><h2>Wi-Fi AP</h2>
+<label for="sys-ssid">SSID</label><input id="sys-ssid" maxlength="31">
+<label for="sys-pass">Password (8-63 karakter)</label><input id="sys-pass" maxlength="63">
+<button class="btn" id="sys-save-ap">Simpan &amp; Reboot</button>
+<div class="msg" id="sys-ap-msg"></div>
+<small>Perangkat restart otomatis setelah menyimpan; sambungkan ulang ke SSID baru.</small>
+</section>
+<section><h2>Sistem</h2>
+<div class="row">
+<button class="btn ghost" id="sys-reboot">Reboot</button>
+<button class="btn ghost" id="sys-backup">Backup Settings</button>
+<label style="margin:0">Restore: <input type="file" id="sys-restore" accept="application/json"></label>
+</div>
+<div class="msg" id="sys-msg"></div>
+</section>
+<section><h2>Storage</h2>
+<div class="row">
+<button class="btn danger" id="sys-delall">Hapus Semua Foto</button>
+<button class="btn danger" id="sys-format">Format LittleFS</button>
+</div>
+<div class="msg" id="sys-stor-msg"></div>
+</section>
+</div>
 <div id="tab-status" class="panel"><section><h2>Status</h2><p><small>Memuat...</small></p></section></div>
 </main>
 <script>
@@ -61,11 +85,64 @@ async function api(path,method,body){
   return data;
 }
 function showMsg(el,text,ok){el.textContent=text||'';el.className='msg '+(ok?'ok':'err')}
+function fmtBytes(n){n=Number(n)||0;if(n>=1048576)return (n/1048576).toFixed(2)+' MB';if(n>=1024)return (n/1024).toFixed(1)+' KB';return n+' B'}
+async function loadSystem(){
+  try{
+    const st=await api('/api/status');
+    $('sys-info').innerHTML=
+      '<div><b>Versi</b><br>'+esc(st.version)+'</div>'+
+      '<div><b>SSID</b><br>'+esc(st.ap_ssid)+'</div>'+
+      '<div><b>IP</b><br>'+esc(st.ip)+'</div>'+
+      '<div><b>Storage</b><br>'+esc(st.storage.label)+' '+fmtBytes(st.storage.used)+' / '+fmtBytes(st.storage.total)+' (sisa '+fmtBytes(st.storage.free)+')</div>'+
+      '<div><b>Foto</b><br>'+st.storage.photo_count+' foto, '+fmtBytes(st.storage.photo_bytes)+'</div>';
+    const s=await api('/api/settings');
+    $('sys-ssid').value=s.ap_ssid;$('sys-pass').value=s.ap_pass;
+  }catch(e){$('sys-info').innerHTML='<small>'+esc(e.message)+'</small>'}
+}
+$('sys-save-ap').onclick=async function(){
+  const m=$('sys-ap-msg');showMsg(m,'Menyimpan...',true);
+  try{const r=await api('/api/settings','POST',{ap_ssid:$('sys-ssid').value,ap_pass:$('sys-pass').value});
+    showMsg(m,r.reboot?'Tersimpan. Reboot otomatis — reconnect ke SSID baru.':'Tersimpan.',true);
+  }catch(e){showMsg(m,e.message,false)}
+};
+$('sys-reboot').onclick=async function(){
+  if(!confirm('Reboot ESP32 sekarang?'))return;
+  const m=$('sys-msg');showMsg(m,'Rebooting...',true);
+  try{await api('/api/system/reboot','POST',{})}catch(e){}
+};
+$('sys-backup').onclick=async function(){
+  const m=$('sys-msg');
+  try{const s=await api('/api/settings');
+    const blob=new Blob([JSON.stringify(s,null,2)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='kam32-settings.json';a.click();
+    showMsg(m,'Backup diunduh.',true);
+  }catch(e){showMsg(m,e.message,false)}
+};
+$('sys-restore').onchange=async function(ev){
+  const f=ev.target.files[0];if(!f)return;
+  const m=$('sys-msg');
+  try{const text=await f.text();const r=await api('/api/settings/import','POST',text);
+    showMsg(m,r.reboot?'Restore tersimpan. Reboot otomatis — reconnect ke SSID baru.':'Restore tersimpan.',true);
+  }catch(e){showMsg(m,e.message,false)}
+  ev.target.value='';
+};
+$('sys-delall').onclick=async function(){
+  if(!confirm('Hapus SEMUA foto?'))return;
+  const m=$('sys-stor-msg');
+  try{const r=await api('/api/storage/delete-all','POST',{});showMsg(m,'Dihapus '+r.deleted+' foto.',true);loadSystem()}catch(e){showMsg(m,e.message,false)}
+};
+$('sys-format').onclick=async function(){
+  if(!confirm('Format LittleFS? Semua foto akan hilang.'))return;
+  if(!confirm('Konfirmasi kedua: lanjut format?'))return;
+  const m=$('sys-stor-msg');
+  try{await api('/api/storage/format','POST',{confirm:true});showMsg(m,'LittleFS diformat.',true);loadSystem()}catch(e){showMsg(m,e.message,false)}
+};
 document.querySelectorAll('nav button').forEach(function(b){
   b.addEventListener('click',function(){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.remove('active')});
     document.querySelectorAll('.panel').forEach(function(x){x.classList.remove('active')});
     b.classList.add('active');$(b.dataset.tab).classList.add('active');
+    if(b.dataset.tab==='tab-system')loadSystem();
   });
 });
 window.addEventListener('load',function(){
