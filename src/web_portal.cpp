@@ -1,0 +1,243 @@
+#include "web_portal.h"
+
+#include <LittleFS.h>
+#include <WebServer.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
+
+#include "camera.h"
+#include "storage.h"
+#include "ui.h"
+
+namespace {
+
+const char* kSsid = "Kam32-2.4Ghz";
+const char* kPass = "Kam32-josjis";
+const char* kPauseMsg = "this device is paused for a while. Someone is opening the web";
+
+WebServer server(80);
+DeviceMode mode = MODE_CAM;
+volatile bool pendingEnter = false;
+volatile bool pendingExit = false;
+bool serverStarted = false;
+
+String htmlEscape(const String& in) {
+  String out;
+  out.reserve(in.length());
+  for (size_t i = 0; i < in.length(); i++) {
+    const char c = in[i];
+    switch (c) {
+      case '&': out += "&amp;"; break;
+      case '<': out += "&lt;"; break;
+      case '>': out += "&gt;"; break;
+      case '"': out += "&quot;"; break;
+      case '\'': out += "&#39;"; break;
+      default: out += c; break;
+    }
+  }
+  return out;
+}
+
+bool validPhotoNameArg(const String& name) {
+  return storage_is_photo_name(name.c_str(), nullptr);
+}
+
+void handleRoot() {
+  String html;
+  html.reserve(2048);
+  html += "<!doctype html><html><head><meta charset='utf-8'>";
+  html += "<meta name='viewport' content='width=device-width,initial-scale=1'>";
+  html += "<title>Kam32 Files</title>";
+  html += "<style>body{font-family:sans-serif;max-width:720px;margin:24px auto;padding:0 12px;}";
+  html += "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}";
+  html += "button{padding:6px 10px}</style></head><body>";
+  html += "<h2>Kam32 File Manager</h2>";
+  html += "<p>Storage: LittleFS</p>";
+
+  File root = LittleFS.open("/");
+  if (!root) {
+    html += "<p>Gagal buka LittleFS.</p></body></html>";
+    server.send(500, "text/html", html);
+    return;
+  }
+
+  html += "<table><tr><th>File</th><th>Size</th><th>Aksi</th></tr>";
+  uint32_t count = 0;
+  File entry = root.openNextFile();
+  while (entry) {
+    if (!entry.isDirectory()) {
+      const char* base = entry.name();
+      const char* slash = strrchr(base, '/');
+      base = slash ? slash + 1 : base;
+      uint32_t num = 0;
+      if (storage_is_photo_name(base, &num)) {
+        const String safe = htmlEscape(String(base));
+        html += "<tr><td>";
+        html += safe;
+        html += "</td><td>";
+        html += String((unsigned)entry.size());
+        html += " B</td><td>";
+        html += "<a href='/download?name=" + safe + "'>Download</a> ";
+        html += "<form method='POST' action='/delete' style='display:inline' onsubmit=\"return confirm('Hapus " + safe + "?')\">";
+        html += "<input type='hidden' name='name' value='" + safe + "'>";
+        html += "<button type='submit'>Delete</button></form>";
+        html += "</td></tr>";
+        count++;
+      }
+    }
+    entry = root.openNextFile();
+  }
+  root.close();
+
+  if (count == 0) {
+    html += "<tr><td colspan='3'>(kosong)</td></tr>";
+  }
+  html += "</table>";
+  html += "<p>Total: " + String(count) + " foto</p>";
+  html += "<form method='POST' action='/delete-all' onsubmit=\"return confirm('Hapus semua foto?')\">";
+  html += "<button type='submit'>Delete All</button></form>";
+  html += "</body></html>";
+  server.send(200, "text/html", html);
+}
+
+void handleDownload() {
+  if (!server.hasArg("name")) {
+    server.send(400, "text/plain", "missing name");
+    return;
+  }
+  const String name = server.arg("name");
+  if (!validPhotoNameArg(name)) {
+    server.send(400, "text/plain", "invalid name");
+    return;
+  }
+
+  const String path = "/" + name;
+  File f = LittleFS.open(path, "r");
+  if (!f) {
+    server.send(404, "text/plain", "not found");
+    return;
+  }
+  server.sendHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
+  server.streamFile(f, "image/jpeg");
+  f.close();
+}
+
+void handleDelete() {
+  if (!server.hasArg("name")) {
+    server.send(400, "text/plain", "missing name");
+    return;
+  }
+  const String name = server.arg("name");
+  if (!validPhotoNameArg(name)) {
+    server.send(400, "text/plain", "invalid name");
+    return;
+  }
+  storage_delete(name.c_str());
+  server.sendHeader("Location", "/");
+  server.send(303, "text/plain", "ok");
+}
+
+void handleDeleteAll() {
+  storage_delete_all();
+  server.sendHeader("Location", "/");
+  server.send(303, "text/plain", "ok");
+}
+
+void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  (void)info;
+  if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
+    pendingEnter = true;
+  } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
+    pendingExit = true;
+  }
+}
+
+void enterWebMode() {
+  if (mode == MODE_WEB)
+    return;
+  if (WiFi.softAPgetStationNum() == 0)
+    return;
+
+  Serial.println("WiFi client connected: masuk MODE_WEB");
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+  deinit_camera();
+  ui_show_web_pause();
+  if (!serverStarted) {
+    server.begin();
+    serverStarted = true;
+  }
+  mode = MODE_WEB;
+}
+
+void exitWebMode() {
+  if (mode != MODE_WEB)
+    return;
+  if (WiFi.softAPgetStationNum() != 0)
+    return;
+
+  Serial.println("WiFi client disconnected: kembali MODE_CAM");
+  server.stop();
+  serverStarted = false;
+  WiFi.setTxPower(WIFI_POWER_5dBm);
+
+  bool ok = false;
+  for (int i = 0; i < 5; i++) {
+    if (reinit_camera()) {
+      ok = true;
+      break;
+    }
+    Serial.println("Camera reinit gagal, retry...");
+    delay(300);
+  }
+
+  if (!ok) {
+    // Tetap coba lagi di poll berikutnya lewat pendingExit guard.
+    Serial.println("Camera reinit gagal total");
+  }
+
+  // Bersihkan state UI agar layar kamera normal.
+  ui_hide_list();
+  mode = MODE_CAM;
+  pendingEnter = false;
+}
+
+}  // namespace
+
+void web_portal_begin() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(kSsid, kPass);
+  delay(100);
+  WiFi.setTxPower(WIFI_POWER_5dBm);
+  WiFi.onEvent(onWiFiEvent);
+
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/download", HTTP_GET, handleDownload);
+  server.on("/delete", HTTP_POST, handleDelete);
+  server.on("/delete-all", HTTP_POST, handleDeleteAll);
+
+  Serial.printf("AP siap: %s IP=%s\n", kSsid, WiFi.softAPIP().toString().c_str());
+}
+
+void web_portal_poll() {
+  if (pendingEnter) {
+    pendingEnter = false;
+    enterWebMode();
+  }
+  if (pendingExit) {
+    // Hanya keluar kalau benar-benar tidak ada klien.
+    if (WiFi.softAPgetStationNum() == 0) {
+      pendingExit = false;
+      exitWebMode();
+    } else {
+      pendingExit = false; // masih ada klien lain
+    }
+  }
+  if (mode == MODE_WEB) {
+    server.handleClient();
+  }
+}
+
+DeviceMode web_portal_mode() { return mode; }
+bool web_portal_is_busy() { return mode == MODE_WEB; }
+const char* web_portal_ssid() { return kSsid; }
+const char* web_portal_pass() { return kPass; }
