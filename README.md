@@ -120,6 +120,137 @@ g++ -std=c++17 -Wall -Wextra -O2 kam32_gui.cpp -o kam32_gui $(pkg-config --cflag
 
 The C++ GUI is intentionally a single `.cpp` file so it can be built directly with `g++` (no CMake/moc).
 
+### 4) Release binaries
+
+Prebuilt release files for the current version (`v1.6`) are in `release/Kam32-v1.6-esp32cam/` (zipped as `release/Kam32-v1.6-esp32cam.zip`):
+
+- `Kam32-v1.6-esp32cam-merged.bin` — ESP32-CAM full flash image (offset `0x0`)
+- `firmware.bin`, `bootloader.bin`, `boot_app0.bin`, `partitions.bin` — ESP32-CAM split images
+- `nano_control-v1.6.hex` — Arduino Nano button-panel firmware
+- `FLASHING.md` + `SHA256SUMS.txt`
+
+## Flashing Tutorial
+
+### ESP32-CAM (AI-Thinker, 4 MB flash, Arduino framework)
+
+ESP32-CAM has no onboard USB; flash it through a USB-TTL adapter wired to UART0:
+
+| USB-TTL | ESP32-CAM | Keterangan |
+|---|---|---|
+| TX | U0R (GPIO3) | silang TX/RX |
+| RX | U0T (GPIO1) | 3.3V logic |
+| GND | GND | common ground |
+| 5V | 5V | supply 5V (cukup kuat) |
+
+Untuk masuk mode flash: hubungkan **GPIO0 ke GND** saat power-on/reset, lalu lepas setelah upload selesai dan reset board.
+
+**Cara 1 — PlatformIO (dari source):**
+```bash
+pio run                                      # build
+pio run -t upload --upload-port /dev/ttyUSB0 # flash (pastikan GPIO0 ke GND saat mulai)
+```
+Build ada di `.pio/build/esp32cam/` (`bootloader.bin`, `partitions.bin`, `firmware.bin`).
+
+**Cara 2 — esptool (pakai file release, paling mudah):**
+```bash
+esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 460800 \
+  write_flash 0x0 release/Kam32-v1.6-esp32cam/Kam32-v1.6-esp32cam-merged.bin
+```
+
+**Cara 3 — esptool terpisah** (alamat flash):
+
+| File | Offset |
+|---|---|
+| `bootloader.bin` | `0x1000` |
+| `boot_app0.bin` | `0xe000` |
+| `partitions.bin` | `0x8000` |
+| `firmware.bin` (app saja) | `0x10000` |
+
+```bash
+esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 460800 write_flash \
+  0x1000 bootloader.bin 0xe000 boot_app0.bin 0x8000 partitions.bin 0x10000 firmware.bin
+```
+Gunakan `--flash_mode dio --flash_freq 40m --flash_size 4MB` bila perlu (sudah tertanam di header image).
+
+> ESP32 memakai format `.bin` (bukan `.hex`). Upload bisa juga lewat Arduino IDE dengan board **AI Thinker ESP32-CAM**, Flash Size 4MB, Partition Scheme Huge APP, jika source/board sudah disiapkan.
+
+### Arduino Nano (panel tombol `nano_control`)
+
+Firmware Nano ada di `nano_control/` (ATmega328P, 4 tombol: D2 `s`, D3 `l`, D4 `t`, D5 `f`). Saat upload Nano, **lepas kabel TX/RX ke ESP32** (atau tahan RESET ESP32) agar tidak bentrok.
+
+**Cara 1 — PlatformIO:**
+```bash
+cd nano_control
+pio run -t upload --upload-port /dev/ttyUSB1
+# Clone dengan bootloader lama (57600):
+pio run -e nano_old -t upload --upload-port /dev/ttyUSB1
+```
+
+**Cara 2 — avrdude / `.hex` release:**
+```bash
+avrdude -c arduino -p m328p -P /dev/ttyUSB1 -b 115200 \
+  -U flash:w:release/Kam32-v1.6-esp32cam/nano_control-v1.6.hex:i
+```
+Untuk Nano clone dengan bootloader lama, ganti `-b 115200` menjadi `-b 57600`. File `.hex` juga bisa diupload lewat Arduino IDE (paste/import hex) atau XLoader/AVRDUDESS.
+
+## Pinout & Wiring
+
+### ESP32-CAM ↔ TFT ILI9341 (SPI)
+
+Pin TFT mengikuti `src/config.h`:
+
+| Sinyal TFT | GPIO ESP32-CAM | Keterangan |
+|---|---|---|
+| SCK / CLK | GPIO14 | SPI clock |
+| MOSI / SDI | GPIO13 | SPI data ke TFT |
+| MISO / SDO | GPIO12 | SPI data dari TFT |
+| CS | GPIO15 | chip select |
+| DC / RS | GPIO2 | data/command |
+| RST | 3.3V / EN | tidak dikontrol firmware (tie high) |
+| LED / BL | 3.3V | backlight selalu nyala (tidak ada PWM) |
+| VCC | 3.3V | jangan 5V |
+| GND | GND | common ground |
+
+- MicroSD slot pada modul TFT tidak dipakai; `SD_CS` di `config.h` = GPIO33 hanya referensi (tidak diinisialisasi).
+- Pastikan modul TFT mendukung 3.3V logic.
+
+### ESP32-CAM ↔ kamera OV2640 (AI-Thinker, internal)
+
+Pin kamera sudah ditetapkan oleh board AI-Thinker (dari `EloquentEsp32cam` `aithinker()`):
+
+| Sinyal kamera | GPIO | Sinyal kamera | GPIO |
+|---|---|---|---|
+| D0 | 5 | D1 | 18 |
+| D2 | 19 | D3 | 21 |
+| D4 | 36 | D5 | 39 |
+| D6 | 34 | D7 | 35 |
+| XCLK | 0 | PCLK | 22 |
+| VSYNC | 25 | HREF | 23 |
+| SIOD (SDA) | 26 | SIOC (SCL) | 27 |
+| PWDN | 32 | RESET | tidak tersambung |
+
+- Flash LED onboard: **GPIO4** (active HIGH), dikontrol dari serial `f` atau tab Camera web.
+- UART0 untuk serial/Nano/USB-TTL: **GPIO1 (TX/U0T)** dan **GPIO3 (RX/U0R)**.
+- GPIO0 dipakai XCLK kamera sekaligus pin bootstrap; tarik ke GND hanya saat masuk mode flash.
+- Slot microSD onboard tidak dipakai (firmware hanya memakai LittleFS di flash internal).
+
+### Arduino Nano ↔ ESP32-CAM
+
+Mengikuti `nano_control/src/main.cpp`:
+
+| Nano | Terhubung ke | Keterangan |
+|---|---|---|
+| D2 | tombol 1 → GND | `s` simpan foto |
+| D3 | tombol 2 → GND | `l` list foto |
+| D4 | tombol 3 → GND | `t` cycle theme (Default/Negative/Custom) |
+| D5 | tombol 4 → GND | `f` toggle flash |
+| D1 (TX, 5V) | 1kΩ → ESP32 GPIO3 (U0R) | node 1k/2k juga dihubungkan ke GND via 2kΩ (pembagi 5V→3.3V) |
+| D0 (RX) | ESP32 GPIO1 (U0T) | langsung, 3.3V logic aman |
+| GND | ESP32 GND | common ground |
+| 5V | ESP32 5V / supply 5V | catu daya bersama |
+
+Tombol memakai `INPUT_PULLUP` (tidak perlu resistor eksternal). Skema pembagi pada TX Nano: `Nano D1 --[1k]--+-- ESP32 GPIO3`, titik tengah `+--[2k]-- GND`.
+
 ## Usage
 
 1. Flash the firmware and connect the ESP32-CAM via USB-TTL.
