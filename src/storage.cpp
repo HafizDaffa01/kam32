@@ -67,9 +67,13 @@ uint32_t find_next_photo_number(fs::FS& fs) {
   while (entry) {
     if (!entry.isDirectory()) {
       uint32_t num = 0;
-      if (is_photo_name(entry.name(), &num) && num > maxNum)
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      if (is_photo_name(nameBuf, &num) && num > maxNum)
         maxNum = num;
     }
+    entry.close();
     entry = root.openNextFile();
   }
 
@@ -225,12 +229,20 @@ void storage_list(Print& out) {
   while (entry) {
     if (!entry.isDirectory()) {
       uint32_t number = 0;
-      if (is_photo_name(entry.name(), &number)) {
+      const char* nm = entry.name();
+      const char* nmCopy = nm ? nm : "(null)";
+      const uint32_t sz = (unsigned)entry.size();
+      char nameBuf[32];
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nmCopy);
+      if (is_photo_name(nameBuf, &number)) {
         out.printf("p %-3lu %s (%u byte)\n", (unsigned long)number,
-                   base_name(entry.name()), (unsigned)entry.size());
+                   base_name(nameBuf), (unsigned)sz);
         count++;
+      } else {
+        out.printf("?      %s (%u byte)\n", nameBuf, (unsigned)sz);
       }
     }
+    entry.close();
     entry = root.openNextFile();
   }
 
@@ -295,11 +307,16 @@ uint32_t storage_delete_all() {
     char victim[32] = "";
 
     while (entry) {
-      if (!entry.isDirectory() && is_photo_name(entry.name())) {
-        snprintf(victim, sizeof(victim), "/%s", base_name(entry.name()));
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      const bool match = !entry.isDirectory() && is_photo_name(nameBuf);
+      if (match) {
+        snprintf(victim, sizeof(victim), "/%s", base_name(nameBuf));
         entry.close();  // LittleFS menolak unlink selama file masih terbuka
         break;
       }
+      entry.close();
       entry = root.openNextFile();
     }
 
@@ -356,14 +373,19 @@ uint32_t storage_entries(StorageEntry* out, uint32_t max) {
   while (entry) {
     if (!entry.isDirectory()) {
       uint32_t number = 0;
-      if (is_photo_name(entry.name(), &number)) {
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      const uint32_t sz = (uint32_t)entry.size();
+      if (is_photo_name(nameBuf, &number)) {
         if (out && count < max) {
           out[count].number = number;
-          out[count].size = (uint32_t)entry.size();
+          out[count].size = sz;
         }
         count++;
       }
     }
+    entry.close();
     entry = root.openNextFile();
   }
 

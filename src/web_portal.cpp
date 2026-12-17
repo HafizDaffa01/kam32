@@ -74,16 +74,19 @@ void handleRoot() {
   File entry = root.openNextFile();
   while (entry) {
     if (!entry.isDirectory()) {
-      const char* base = entry.name();
-      const char* slash = strrchr(base, '/');
-      base = slash ? slash + 1 : base;
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      const char* base = strrchr(nameBuf, '/');
+      base = base ? base + 1 : nameBuf;
+      const uint32_t sz = (unsigned)entry.size();
       uint32_t num = 0;
       if (storage_is_photo_name(base, &num)) {
         const String safe = htmlEscape(String(base));
         html += "<tr><td>";
         html += safe;
         html += "</td><td>";
-        html += String((unsigned)entry.size());
+        html += String((unsigned)sz);
         html += " B</td><td>";
         html += "<a href='/download?name=" + safe + "'>Download</a> ";
         html += "<form method='POST' action='/delete' style='display:inline' onsubmit=\"return confirm('Hapus " + safe + "?')\">";
@@ -93,6 +96,7 @@ void handleRoot() {
         count++;
       }
     }
+    entry.close();
     entry = root.openNextFile();
   }
   root.close();
