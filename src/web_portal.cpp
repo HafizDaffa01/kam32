@@ -188,6 +188,76 @@ void handleStorageDeleteAll() {
   server.send(200, "application/json", out);
 }
 
+void handleFilesDelete() {
+  if (!server.hasArg("plain")) {
+    sendJsonError(400, "body JSON kosong");
+    return;
+  }
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err || !doc["names"].is<JsonArrayConst>()) {
+    sendJsonError(400, "names harus array");
+    return;
+  }
+  JsonArrayConst names = doc["names"].as<JsonArrayConst>();
+  for (JsonVariantConst v : names) {
+    if (!v.is<const char*>()) {
+      sendJsonError(400, "nama file invalid");
+      return;
+    }
+    const String name = v.as<const char*>();
+    if (!validPhotoNameArg(name)) {
+      sendJsonError(400, "nama file invalid");
+      return;
+    }
+  }
+  uint32_t deleted = 0;
+  for (JsonVariantConst v : names) {
+    if (storage_delete(v.as<const char*>()))
+      deleted++;
+  }
+  weblog_printf("WEB: /api/files/delete -> deleted %lu\n", (unsigned long)deleted);
+  String out = "{\"ok\":true,\"deleted\":" + String((unsigned long)deleted) + "}";
+  server.send(200, "application/json", out);
+}
+
+void handleFilesRename() {
+  if (!server.hasArg("plain")) {
+    sendJsonError(400, "body JSON kosong");
+    return;
+  }
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err || !doc["from"].is<const char*>() || !doc["to"].is<const char*>()) {
+    sendJsonError(400, "from/to wajib string");
+    return;
+  }
+  const String from = doc["from"].as<const char*>();
+  const String to = doc["to"].as<const char*>();
+  if (!validPhotoNameArg(from) || !validPhotoNameArg(to)) {
+    sendJsonError(400, "nama file invalid");
+    return;
+  }
+  if (from == to) {
+    server.send(200, "application/json", "{\"ok\":true}");
+    return;
+  }
+  if (!storage_exists(from.c_str())) {
+    sendJsonError(404, "sumber tidak ada");
+    return;
+  }
+  if (storage_exists(to.c_str())) {
+    sendJsonError(409, "target sudah ada");
+    return;
+  }
+  if (!storage_rename(from.c_str(), to.c_str())) {
+    sendJsonError(500, "rename gagal");
+    return;
+  }
+  weblog_printf("WEB: rename %s -> %s\n", from.c_str(), to.c_str());
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+
 void handleStorageFormat() {
   if (!server.hasArg("plain")) {
     sendJsonError(400, "confirm wajib true");
@@ -375,6 +445,8 @@ void web_portal_begin() {
   server.on("/api/files", HTTP_GET, handleFilesGet);
   server.on("/api/storage/delete-all", HTTP_POST, handleStorageDeleteAll);
   server.on("/api/storage/format", HTTP_POST, handleStorageFormat);
+  server.on("/api/files/delete", HTTP_POST, handleFilesDelete);
+  server.on("/api/files/rename", HTTP_POST, handleFilesRename);
   server.onNotFound([]() {
     weblog_printf("WEB: %s %s (client %s) -> 404\n",
                   (server.method() == HTTP_GET ? "GET" : "REQ"),

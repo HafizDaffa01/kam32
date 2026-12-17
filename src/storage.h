@@ -50,6 +50,9 @@ void storage_stats(StorageStats& out);
 // Format LittleFS (foto hilang; settings NVS tidak disentuh).
 bool storage_format();
 
+// Rename foto (keduanya harus nama foto valid IMG_#####.JPG).
+bool storage_rename(const char* from, const char* to);
+
 // Entri untuk ditampilkan di TFT.
 struct StorageEntry {
   uint32_t number;

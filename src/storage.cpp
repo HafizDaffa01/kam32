@@ -2,6 +2,7 @@
 
 #include <LittleFS.h>
 
+#include "settings.h"
 #include "weblog.h"
 
 // SD (tidak dipakai, disimpan untuk referensi):
@@ -55,6 +56,62 @@ void refresh_free_kb() {
   const size_t total = LittleFS.totalBytes();
   const size_t used = LittleFS.usedBytes();
   freeKb = (uint32_t)((total - used) / 1024);
+}
+
+uint32_t count_photos() {
+  if (!activeFs)
+    return 0;
+  File root = activeFs->open("/");
+  if (!root)
+    return 0;
+  uint32_t count = 0;
+  File entry = root.openNextFile();
+  while (entry) {
+    if (!entry.isDirectory()) {
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      if (is_photo_name(nameBuf, nullptr))
+        count++;
+    }
+    entry.close();
+    entry = root.openNextFile();
+  }
+  root.close();
+  return count;
+}
+
+// Hapus foto dengan nomor terkecil. Return true kalau ada yang terhapus.
+bool delete_oldest_photo() {
+  if (!activeFs)
+    return false;
+
+  File root = activeFs->open("/");
+  if (!root)
+    return false;
+
+  uint32_t minNum = 0xFFFFFFFFUL;
+  char victim[32] = "";
+  File entry = root.openNextFile();
+  while (entry) {
+    if (!entry.isDirectory()) {
+      char nameBuf[32];
+      const char* nm = entry.name();
+      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
+      uint32_t num = 0;
+      if (is_photo_name(nameBuf, &num) && num < minNum) {
+        minNum = num;
+        snprintf(victim, sizeof(victim), "/%s", base_name(nameBuf));
+      }
+    }
+    entry.close();
+    entry = root.openNextFile();
+  }
+  root.close();
+
+  if (victim[0] == '\0')
+    return false;
+  return activeFs->remove(victim);
 }
 
 // Cari nomor foto tertinggi yang sudah ada, supaya file baru tidak menimpa.
@@ -170,32 +227,55 @@ bool save_jpeg(const uint8_t* buf, size_t len) {
     return false;
   }
 
-  char path[20];
-  snprintf(path, sizeof(path), "/IMG_%05lu.JPG", (unsigned long)nextPhoto);
-
-  File f = activeFs->open(path, FILE_WRITE);
-  if (!f) {
-    weblog_printf("Storage: gagal buka %s\n", path);
-    return false;
+  const Settings& cfg = settings_get();
+  if (cfg.max_photos > 0) {
+    uint32_t count = count_photos();
+    while (count >= cfg.max_photos) {
+      if (!delete_oldest_photo())
+        break;
+      count--;
+    }
+    refresh_free_kb();
   }
 
-  const size_t written = f.write(buf, len);
-  f.close();
+  char path[24];
+  for (int attempt = 0; attempt < 100; attempt++) {
+    snprintf(path, sizeof(path), "/IMG_%05lu.JPG", (unsigned long)nextPhoto);
 
-  if (written != len) {
-    weblog_printf("Storage: tulis gagal %u/%u byte\n",
-                  (unsigned)written, (unsigned)len);
-    return false;
+    File f = activeFs->open(path, FILE_WRITE);
+    bool ok = false;
+    if (f) {
+      const size_t written = f.write(buf, len);
+      f.close();
+      ok = (written == len);
+    }
+
+    if (ok) {
+      strncpy(lastSaved, base_name(path), sizeof(lastSaved) - 1);
+      lastSaved[sizeof(lastSaved) - 1] = '\0';
+      nextPhoto++;
+      refresh_free_kb();
+      weblog_printf("Storage: tersimpan %s (%u byte), free %luK\n",
+                    path, (unsigned)len, (unsigned long)freeKb);
+      return true;
+    }
+
+    if (activeFs->exists(path))
+      activeFs->remove(path);
+    weblog_printf("Storage: tulis gagal %s\n", path);
+    if (!cfg.auto_del) {
+      weblog_println("Storage: auto_del nonaktif, simpan gagal");
+      return false;
+    }
+    if (!delete_oldest_photo()) {
+      weblog_println("Storage: auto_del tidak ada foto untuk dihapus");
+      return false;
+    }
+    refresh_free_kb();
   }
 
-  strncpy(lastSaved, base_name(path), sizeof(lastSaved) - 1);
-  lastSaved[sizeof(lastSaved) - 1] = '\0';
-
-  nextPhoto++;
-  refresh_free_kb();
-  weblog_printf("Storage: tersimpan %s (%u byte), free %luK\n",
-                path, (unsigned)len, (unsigned long)freeKb);
-  return true;
+  weblog_println("Storage: simpan gagal setelah retry");
+  return false;
 }
 
 uint32_t storage_free_kb() {
@@ -317,6 +397,31 @@ bool storage_dump(uint32_t number, Print& out) {
   write_base64(f, out);
   f.close();
   out.printf("-----END %s-----\n", name);
+  return true;
+}
+
+bool storage_rename(const char* from, const char* to) {
+  if (!activeFs || !from || !to)
+    return false;
+  if (strchr(from, '/') || strchr(from, '\\') || strchr(to, '/') ||
+      strchr(to, '\\'))
+    return false;
+  uint32_t fromNum = 0, toNum = 0;
+  if (!is_photo_name(from, &fromNum) || !is_photo_name(to, &toNum))
+    return false;
+
+  char fromPath[24];
+  char toPath[24];
+  snprintf(fromPath, sizeof(fromPath), "/%s", base_name(from));
+  snprintf(toPath, sizeof(toPath), "/%s", base_name(to));
+  if (strcmp(fromPath, toPath) == 0)
+    return true;
+  if (!activeFs->exists(fromPath) || activeFs->exists(toPath))
+    return false;
+  if (!activeFs->rename(fromPath, toPath))
+    return false;
+  if (toNum >= nextPhoto)
+    nextPhoto = toNum + 1;
   return true;
 }
 
