@@ -1,16 +1,16 @@
 #include "storage.h"
 
 #include <LittleFS.h>
-#include <SD.h>
-#include <SPI.h>
 
-#include "config.h"
+// SD (tidak dipakai, disimpan untuk referensi):
+// #include <SD.h>
+// #include <SPI.h>
+// #include "config.h"
 
 namespace {
 
 fs::FS* activeFs = nullptr;
 const char* activeName = "none";
-bool usingLittleFS = false;
 uint32_t nextPhoto = 1;
 uint32_t freeKb = 0;
 char lastSaved[16] = "";
@@ -45,8 +45,8 @@ void refresh_free_kb() {
     return;
   }
 
-  const size_t total = usingLittleFS ? LittleFS.totalBytes() : SD.totalBytes();
-  const size_t used = usingLittleFS ? LittleFS.usedBytes() : SD.usedBytes();
+  const size_t total = LittleFS.totalBytes();
+  const size_t used = LittleFS.usedBytes();
   freeKb = (uint32_t)((total - used) / 1024);
 }
 
@@ -72,21 +72,19 @@ uint32_t find_next_photo_number(fs::FS& fs) {
   return maxNum + 1;
 }
 
-bool mount_sd() {
-  // Bus SPI sudah dipakai TFT (VSPI). Panggil begin dengan pin yang sama
-  // supaya spi.begin() di dalam SD.begin() tidak mengubah pin ke default.
-  SPI.begin(TFT_SCK, TFT_MISO, TFT_MOSI, -1);
-
-  if (!SD.begin(SD_CS, SPI, 1000000))
-    return false;
-
-  // Mount bisa "berhasil" tapi root tidak terbaca (kartu lemah/korup).
-  File root = SD.open("/");
-  if (!root)
-    return false;
-  root.close();
-  return true;
-}
+// SD (tidak dipakai, disimpan untuk referensi):
+// bool mount_sd() {
+//   // Bus SPI sudah dipakai TFT (VSPI). Panggil begin dengan pin yang sama
+//   // supaya spi.begin() di dalam SD.begin() tidak mengubah pin ke default.
+//   SPI.begin(TFT_SCK, TFT_MISO, TFT_MOSI, -1);
+//   if (!SD.begin(SD_CS, SPI, 1000000))
+//     return false;
+//   File root = SD.open("/");
+//   if (!root)
+//     return false;
+//   root.close();
+//   return true;
+// }
 
 bool mount_littlefs() {
   // true = format partisi kalau belum ada filesystem
@@ -132,18 +130,16 @@ void write_base64(File& f, Print& out) {
 }  // namespace
 
 bool init_storage() {
-  if (mount_sd()) {
-    activeFs = &SD;
-    activeName = "SD";
-    usingLittleFS = false;
-  } else if (mount_littlefs()) {
+  // SD (tidak dipakai, disimpan untuk referensi):
+  // if (mount_sd()) { activeFs = &SD; activeName = "SD"; usingLittleFS = false; } else
+
+  if (mount_littlefs()) {
     activeFs = &LittleFS;
     activeName = "LittleFS";
-    usingLittleFS = true;
   } else {
     activeFs = nullptr;
     activeName = "none";
-    Serial.println("Storage: tidak ada yang bisa dipakai");
+    Serial.println("Storage: LittleFS tidak bisa dipakai");
     return false;
   }
 
@@ -198,7 +194,11 @@ uint32_t storage_free_kb() {
 const char* storage_label() {
   if (!activeFs)
     return "--";
-  return usingLittleFS ? "FS" : "SD";
+  return "FS";
+}
+
+bool storage_is_photo_name(const char* name, uint32_t* number) {
+  return is_photo_name(name, number);
 }
 
 void storage_list(Print& out) {
@@ -257,11 +257,24 @@ bool storage_dump(uint32_t number, Print& out) {
   return true;
 }
 
-void storage_clear(Print& out) {
-  if (!activeFs) {
-    out.println("Storage tidak aktif");
-    return;
-  }
+bool storage_delete(const char* name) {
+  if (!activeFs || !is_photo_name(name))
+    return false;
+
+  char path[24];
+  snprintf(path, sizeof(path), "/%s", base_name(name));
+  if (!activeFs->exists(path))
+    return false;
+
+  const bool ok = activeFs->remove(path);
+  if (ok)
+    refresh_free_kb();
+  return ok;
+}
+
+uint32_t storage_delete_all() {
+  if (!activeFs)
+    return 0;
 
   uint32_t count = 0;
   bool ok = true;
@@ -290,14 +303,10 @@ void storage_clear(Print& out) {
     if (victim[0] == '\0')
       break;
 
-    out.printf("deleting... %s\n", base_name(victim));
-
     if (!activeFs->remove(victim)) {
-      out.printf("gagal hapus %s\n", base_name(victim));
       ok = false;
       break;
     }
-
     count++;
   }
 
@@ -306,6 +315,24 @@ void storage_clear(Print& out) {
 
   lastCleared = count;
   refresh_free_kb();
+  return count;
+}
+
+bool storage_exists(const char* name) {
+  if (!activeFs || !is_photo_name(name))
+    return false;
+  char path[24];
+  snprintf(path, sizeof(path), "/%s", base_name(name));
+  return activeFs->exists(path);
+}
+
+void storage_clear(Print& out) {
+  if (!activeFs) {
+    out.println("Storage tidak aktif");
+    return;
+  }
+
+  const uint32_t count = storage_delete_all();
   out.printf("Dihapus %lu foto, free %luK\n", (unsigned long)count,
              (unsigned long)freeKb);
 }

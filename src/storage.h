@@ -24,6 +24,18 @@ bool storage_dump(uint32_t number, Print& out);
 // Hapus semua foto IMG_*.JPG.
 void storage_clear(Print& out);
 
+// Hapus satu foto berdasarkan nama file (validasi pola IMG_#####.JPG).
+bool storage_delete(const char* name);
+
+// Hapus semua foto, return jumlah yang terhapus.
+uint32_t storage_delete_all();
+
+// Cek apakah file foto ada.
+bool storage_exists(const char* name);
+
+// Validasi nama foto (IMG_#####.JPG). Opsional mengembalikan nomor.
+bool storage_is_photo_name(const char* name, uint32_t* number = nullptr);
+
 // Entri untuk ditampilkan di TFT.
 struct StorageEntry {
   uint32_t number;
