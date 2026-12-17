@@ -5,6 +5,7 @@
 #include "camera.h"
 #include "config.h"
 #include "display.h"
+#include "settings.h"
 #include "osd.h"
 #include "splash.h"
 #include "storage.h"
@@ -183,6 +184,8 @@ void setup(void) {
   digitalWrite(FLASH, LOW);  // flash mati saat boot
 
   Serial.begin(115200);
+  weblog_begin();
+  settings_load();
   Serial.println();
   Serial.println(" _  __               _________  ");
   Serial.println("| |/ /__ _ _ __ ___ |___ |___ \\ ");
@@ -192,7 +195,6 @@ void setup(void) {
   Serial.println();
   Serial.println("Made by: Hafiz Daffa Wahyutama @ 2026");
   Serial.println(KAM32_VERSION);
-  weblog_begin();
 
   // TFT diinisialisasi lebih dulu supaya splash screen langsung tampil
   init_display();

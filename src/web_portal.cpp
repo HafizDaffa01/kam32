@@ -1,5 +1,6 @@
 #include "web_portal.h"
 
+#include <ArduinoJson.h>
 #include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -7,38 +8,20 @@
 
 #include "camera.h"
 #include "osd.h"
+#include "settings.h"
 #include "storage.h"
 #include "ui.h"
+#include "version.h"
+#include "web_ui.h"
 #include "weblog.h"
 
 namespace {
-
-const char* kSsid = "Kam32-2.4Ghz";
-const char* kPass = "Kam32-josjis";
-const char* kPauseMsg = "this device is paused for a while. Someone is opening the web";
 
 WebServer server(80);
 DeviceMode mode = MODE_CAM;
 volatile bool pendingEnter = false;
 volatile bool pendingExit = false;
 bool serverStarted = false;
-
-String htmlEscape(const String& in) {
-  String out;
-  out.reserve(in.length());
-  for (size_t i = 0; i < in.length(); i++) {
-    const char c = in[i];
-    switch (c) {
-      case '&': out += "&amp;"; break;
-      case '<': out += "&lt;"; break;
-      case '>': out += "&gt;"; break;
-      case '"': out += "&quot;"; break;
-      case '\'': out += "&#39;"; break;
-      default: out += c; break;
-    }
-  }
-  return out;
-}
 
 bool validPhotoNameArg(const String& name) {
   if (name.length() == 0 || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0)
@@ -53,68 +36,94 @@ bool validPhotoNameArg(const String& name) {
 
 void handleRoot() {
   weblog_printf("WEB: GET / (client %s)\n", server.client().remoteIP().toString().c_str());
-  String html;
-  html.reserve(2048);
-  html += "<!doctype html><html><head><meta charset='utf-8'>";
-  html += "<meta name='viewport' content='width=device-width,initial-scale=1'>";
-  html += "<title>Kam32 Files</title>";
-  html += "<style>body{font-family:sans-serif;max-width:980px;margin:24px auto;padding:0 12px;}";
-  html += "table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:middle}";
-  html += "img.thumb{width:120px;height:90px;object-fit:cover;border:1px solid #ccc;background:#eee}";
-  html += "button{padding:6px 10px}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}</style></head><body>";
-  html += "<h2>Kam32 File Manager</h2>";
-  html += "<p>Storage: LittleFS</p>";
+  server.send_P(200, "text/html", web_ui_html());
+}
 
-  File root = LittleFS.open("/");
-  if (!root) {
-    html += "<p>Gagal buka LittleFS.</p></body></html>";
-    server.send(500, "text/html", html);
+void sendJsonError(int code, const char* msg) {
+  JsonDocument doc;
+  doc["error"] = msg ? msg : "error";
+  String out;
+  serializeJson(doc, out);
+  server.send(code, "application/json", out);
+}
+
+void handleSettingsGet() {
+  server.send(200, "application/json", settings_to_json());
+}
+
+void handleSettingsPost() {
+  if (!server.hasArg("plain")) {
+    sendJsonError(400, "body JSON kosong");
     return;
   }
-
-  html += "<table><tr><th>Preview</th><th>File</th><th>Size</th><th>Aksi</th></tr>";
-  uint32_t count = 0;
-  File entry = root.openNextFile();
-  while (entry) {
-    if (!entry.isDirectory()) {
-      char nameBuf[32];
-      const char* nm = entry.name();
-      snprintf(nameBuf, sizeof(nameBuf), "%s", nm ? nm : "");
-      const char* base = strrchr(nameBuf, '/');
-      base = base ? base + 1 : nameBuf;
-      const uint32_t sz = (unsigned)entry.size();
-      uint32_t num = 0;
-      if (storage_is_photo_name(base, &num)) {
-        const String safe = htmlEscape(String(base));
-        html += "<tr><td><a href='/view?name=" + safe + "' target='_blank'><img class='thumb' loading='lazy' src='/view?name=" + safe + "' alt='" + safe + "'></a></td><td>";
-        html += safe;
-        html += "</td><td>";
-        html += String((unsigned)sz);
-        html += " B</td><td><div class='actions'>";
-        html += "<a href='/view?name=" + safe + "' target='_blank'>Open</a>";
-        html += "<a href='/download?name=" + safe + "'>Download</a>";
-        html += "<form method='POST' action='/delete' style='display:inline' onsubmit=\"return confirm('Hapus " + safe + "?')\">";
-        html += "<input type='hidden' name='name' value='" + safe + "'>";
-        html += "<button type='submit'>Delete</button></form></div>";
-        html += "</td></tr>";
-        count++;
-      }
-    }
-    entry.close();
-    entry = root.openNextFile();
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err || !doc.is<JsonObjectConst>()) {
+    sendJsonError(400, "JSON object tidak valid");
+    return;
   }
-  root.close();
-
-  if (count == 0) {
-    html += "<tr><td colspan='4'>(kosong)</td></tr>";
+  bool apChanged = false;
+  String error;
+  JsonObjectConst obj = doc.as<JsonObjectConst>();
+  if (!settings_apply_json(obj, apChanged, error)) {
+    sendJsonError(400, error.c_str());
+    return;
   }
-  html += "</table>";
-  html += "<p>Total: " + String(count) + " foto</p>";
-  html += "<form method='POST' action='/delete-all' onsubmit=\"return confirm('Hapus semua foto?')\">";
-  html += "<button type='submit'>Delete All</button></form>";
-  html += "</body></html>";
-  server.send(200, "text/html", html);
-  weblog_printf("WEB: / -> listed %lu foto\n", (unsigned long)count);
+  String out = "{\"ok\":true,\"reboot\":";
+  out += apChanged ? "true" : "false";
+  out += ",\"settings\":";
+  out += settings_to_json();
+  out += "}";
+  server.send(200, "application/json", out);
+  weblog_printf("WEB: settings updated (client %s), reboot=%d\n",
+                server.client().remoteIP().toString().c_str(), apChanged ? 1 : 0);
+  if (apChanged) {
+    server.client().flush();
+    delay(150);
+    ESP.restart();
+  }
+}
+
+void handleReboot() {
+  server.send(200, "application/json", "{\"ok\":true}");
+  weblog_println("WEB: reboot requested");
+  server.client().flush();
+  delay(150);
+  ESP.restart();
+}
+
+void handleStatus() {
+  const Settings& s = settings_get();
+  JsonDocument doc;
+  doc["version"] = KAM32_VERSION;
+  doc["uptime_ms"] = millis();
+  doc["heap_free"] = ESP.getFreeHeap();
+  doc["psram_free"] = ESP.getFreePsram();
+  doc["flash_size"] = ESP.getFlashChipSize();
+  doc["ip"] = WiFi.softAPIP().toString();
+  doc["ap_ssid"] = s.ap_ssid;
+  doc["ap_clients"] = WiFi.softAPgetStationNum();
+  doc["ap_off"] = false;
+  JsonObject st = doc["storage"].to<JsonObject>();
+  st["label"] = storage_label();
+  st["total"] = 0;
+  st["used"] = 0;
+  st["free"] = 0;
+  st["photo_count"] = 0;
+  st["photo_bytes"] = 0;
+  JsonObject ac = doc["active"].to<JsonObject>();
+  ac["film"] = s.film;
+  ac["film_name"] = film_effect_name((FilmEffect)s.film);
+  ac["frame"] = s.frame;
+  ac["quality"] = s.quality;
+  ac["flash"] = s.flash;
+  String out;
+  serializeJson(doc, out);
+  server.send(200, "application/json", out);
+}
+
+void handleLogs() {
+  server.send(200, "text/plain", weblog_snapshot());
 }
 
 void handleView() {
@@ -213,7 +222,7 @@ void enterWebMode() {
   weblog_println("WiFi client connected: masuk MODE_WEB");
   WiFi.setTxPower(WIFI_POWER_19_5dBm);
   deinit_camera();
-  ui_show_web_pause(kSsid, kPass, WiFi.softAPIP().toString().c_str());
+  ui_show_web_pause(settings_get().ap_ssid, settings_get().ap_pass, WiFi.softAPIP().toString().c_str());
   if (!serverStarted) {
     server.begin();
     serverStarted = true;
@@ -233,7 +242,7 @@ bool tryReinitCamera() {
 
 void showCameraError() {
   // Pesan error sederhana di TFT.
-  ui_show_web_pause(kSsid, kPass, WiFi.softAPIP().toString().c_str());
+  ui_show_web_pause(settings_get().ap_ssid, settings_get().ap_pass, WiFi.softAPIP().toString().c_str());
 }
 
 void exitWebMode() {
@@ -265,8 +274,9 @@ void exitWebMode() {
 }  // namespace
 
 void web_portal_begin() {
+  const Settings& s = settings_get();
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(kSsid, kPass);
+  WiFi.softAP(s.ap_ssid, s.ap_pass);
   delay(100);
   WiFi.setTxPower(WIFI_POWER_5dBm);
   WiFi.onEvent(onWiFiEvent);
@@ -276,6 +286,12 @@ void web_portal_begin() {
   server.on("/download", HTTP_GET, handleDownload);
   server.on("/delete", HTTP_POST, handleDelete);
   server.on("/delete-all", HTTP_POST, handleDeleteAll);
+  server.on("/api/settings", HTTP_GET, handleSettingsGet);
+  server.on("/api/settings", HTTP_POST, handleSettingsPost);
+  server.on("/api/settings/import", HTTP_POST, handleSettingsPost);
+  server.on("/api/system/reboot", HTTP_POST, handleReboot);
+  server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/logs", HTTP_GET, handleLogs);
   server.onNotFound([]() {
     weblog_printf("WEB: %s %s (client %s) -> 404\n",
                   (server.method() == HTTP_GET ? "GET" : "REQ"),
@@ -284,7 +300,7 @@ void web_portal_begin() {
     server.send(404, "text/plain", "not found");
   });
 
-  weblog_printf("AP siap: %s IP=%s\n", kSsid, WiFi.softAPIP().toString().c_str());
+  weblog_printf("AP siap: %s IP=%s\n", s.ap_ssid, WiFi.softAPIP().toString().c_str());
 }
 
 void web_portal_poll() {
@@ -309,12 +325,12 @@ void web_portal_poll() {
   if (!serverStarted) {
     server.begin();
     serverStarted = true;
-    ui_show_web_pause(kSsid, kPass, WiFi.softAPIP().toString().c_str());
+    ui_show_web_pause(settings_get().ap_ssid, settings_get().ap_pass, WiFi.softAPIP().toString().c_str());
   }
   server.handleClient();
 }
 
 DeviceMode web_portal_mode() { return mode; }
 bool web_portal_is_busy() { return mode == MODE_WEB; }
-const char* web_portal_ssid() { return kSsid; }
-const char* web_portal_pass() { return kPass; }
+const char* web_portal_ssid() { return settings_get().ap_ssid; }
+const char* web_portal_pass() { return settings_get().ap_pass; }
