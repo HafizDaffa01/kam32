@@ -147,3 +147,36 @@ bool ui_covers_block(int16_t x, int16_t y, uint16_t width) {
   (void)width;
   return y >= tft.height() - UI_STATUS_H;
 }
+
+void ui_show_boot_info(const char* ssid, const char* pass, const char* ip) {
+  tft.fillScreen(BLACK);
+  tft.setFont(&FreeMono8pt7b);
+  tft.setTextColor(WHITE, BLACK);
+
+  draw_text_at(10, 10, "Kam32 WiFi AP", 2);
+  tft.setTextSize(1);
+
+  char line[64];
+  snprintf(line, sizeof(line), "SSID: %s", ssid ? ssid : "-");
+  draw_text_at(10, 60, line, 1);
+  snprintf(line, sizeof(line), "PASS: %s", pass ? pass : "-");
+  draw_text_at(10, 85, line, 1);
+  snprintf(line, sizeof(line), "IP  : %s", ip ? ip : "-");
+  draw_text_at(10, 110, line, 1);
+  draw_text_at(10, 150, "Buka browser ke IP", 1);
+  draw_text_at(10, 170, "untuk file manager.", 1);
+  draw_text_at(10, 210, "Masuk kamera...", 1);
+}
+
+void ui_show_web_pause() {
+  tft.fillScreen(BLACK);
+  tft.setFont(&FreeMono8pt7b);
+  tft.setTextColor(WHITE, BLACK);
+
+  draw_text_at(10, 20, "WEB MODE", 2);
+  tft.setTextSize(1);
+  draw_text_at(10, 80, "this device is paused", 1);
+  draw_text_at(10, 100, "for a while.", 1);
+  draw_text_at(10, 130, "Someone is opening", 1);
+  draw_text_at(10, 150, "the web", 1);
+}

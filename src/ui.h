@@ -22,3 +22,9 @@ void ui_update();
 
 // True kalau blok gambar berada di area status bar.
 bool ui_covers_block(int16_t x, int16_t y, uint16_t width);
+
+// Layar info boot (SSID/password/IP).
+void ui_show_boot_info(const char* ssid, const char* pass, const char* ip);
+
+// Layar pause saat web file manager aktif.
+void ui_show_web_pause();
