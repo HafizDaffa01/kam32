@@ -51,6 +51,7 @@ bool validPhotoNameArg(const String& name) {
 }
 
 void handleRoot() {
+  Serial.printf("WEB: GET / (client %s)\n", server.client().remoteIP().toString().c_str());
   String html;
   html.reserve(2048);
   html += "<!doctype html><html><head><meta charset='utf-8'>";
@@ -110,25 +111,31 @@ void handleRoot() {
   html += "<button type='submit'>Delete All</button></form>";
   html += "</body></html>";
   server.send(200, "text/html", html);
+  Serial.printf("WEB: / -> listed %lu foto\n", (unsigned long)count);
 }
 
 void handleDownload() {
   if (!server.hasArg("name")) {
+    Serial.printf("WEB: GET /download (client %s) -> missing name\n", server.client().remoteIP().toString().c_str());
     server.send(400, "text/plain", "missing name");
     return;
   }
   const String name = server.arg("name");
   if (!validPhotoNameArg(name)) {
+    Serial.printf("WEB: GET /download (client %s) -> invalid name '%s'\n", server.client().remoteIP().toString().c_str(), name.c_str());
     server.send(400, "text/plain", "invalid name");
     return;
   }
+  Serial.printf("WEB: GET /download %s (client %s)\n", name.c_str(), server.client().remoteIP().toString().c_str());
 
   const String path = "/" + name;
   File f = LittleFS.open(path, "r");
   if (!f) {
+    Serial.printf("WEB: /download %s -> not found\n", name.c_str());
     server.send(404, "text/plain", "not found");
     return;
   }
+  Serial.printf("WEB: /download %s -> sending %u byte\n", name.c_str(), (unsigned)f.size());
   server.sendHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
   server.streamFile(f, "image/jpeg");
   f.close();
@@ -136,21 +143,26 @@ void handleDownload() {
 
 void handleDelete() {
   if (!server.hasArg("name")) {
+    Serial.printf("WEB: POST /delete (client %s) -> missing name\n", server.client().remoteIP().toString().c_str());
     server.send(400, "text/plain", "missing name");
     return;
   }
   const String name = server.arg("name");
   if (!validPhotoNameArg(name)) {
+    Serial.printf("WEB: POST /delete (client %s) -> invalid name '%s'\n", server.client().remoteIP().toString().c_str(), name.c_str());
     server.send(400, "text/plain", "invalid name");
     return;
   }
-  storage_delete(name.c_str());
+  const bool ok = storage_delete(name.c_str());
+  Serial.printf("WEB: POST /delete %s (client %s) -> %s\n", name.c_str(), server.client().remoteIP().toString().c_str(), ok ? "deleted" : "failed");
   server.sendHeader("Location", "/");
   server.send(303, "text/plain", "ok");
 }
 
 void handleDeleteAll() {
-  storage_delete_all();
+  Serial.printf("WEB: POST /delete-all (client %s)\n", server.client().remoteIP().toString().c_str());
+  const uint32_t count = storage_delete_all();
+  Serial.printf("WEB: /delete-all -> deleted %lu foto\n", (unsigned long)count);
   server.sendHeader("Location", "/");
   server.send(303, "text/plain", "ok");
 }
@@ -235,6 +247,13 @@ void web_portal_begin() {
   server.on("/download", HTTP_GET, handleDownload);
   server.on("/delete", HTTP_POST, handleDelete);
   server.on("/delete-all", HTTP_POST, handleDeleteAll);
+  server.onNotFound([]() {
+    Serial.printf("WEB: %s %s (client %s) -> 404\n",
+                  (server.method() == HTTP_GET ? "GET" : "REQ"),
+                  server.uri().c_str(),
+                  server.client().remoteIP().toString().c_str());
+    server.send(404, "text/plain", "not found");
+  });
 
   Serial.printf("AP siap: %s IP=%s\n", kSsid, WiFi.softAPIP().toString().c_str());
 }
