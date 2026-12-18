@@ -2,7 +2,7 @@
 
 [English](TUTORIAL.md) | **Bahasa Indonesia**
 
-Panduan ini membahas wiring hardware, build dan flashing firmware, penggunaan GUI desktop, serta cara mengoperasikan panel web Kam32. Untuk ringkasan proyek dan referensi fitur, lihat [README.md](README.md).
+Panduan ini membahas wiring hardware, build dan flashing firmware, kontrol serial lewat PlatformIO, serta cara mengoperasikan panel web Kam32. Untuk ringkasan proyek dan referensi fitur, lihat [README.md](README.md).
 
 ## Daftar isi
 
@@ -11,12 +11,11 @@ Panduan ini membahas wiring hardware, build dan flashing firmware, penggunaan GU
 3. [Instalasi tools](#3-instalasi-tools)
 4. [Build dan flash ESP32-CAM](#4-build-dan-flash-esp32-cam)
 5. [Build dan flash Arduino Nano](#5-build-dan-flash-arduino-nano)
-6. [Build dan jalankan GUI desktop](#6-build-dan-jalankan-gui-desktop)
-7. [Boot pertama dan perintah serial](#7-boot-pertama-dan-perintah-serial)
-8. [Gunakan panel web Wi-Fi](#8-gunakan-panel-web-wi-fi)
-9. [Referensi API web dan pengaturan](#9-referensi-api-web-dan-pengaturan)
-10. [Troubleshooting](#10-troubleshooting)
-11. [File rilis dan verifikasi](#11-file-rilis-dan-verifikasi)
+6. [Boot pertama dan perintah serial](#6-boot-pertama-dan-perintah-serial)
+7. [Gunakan panel web Wi-Fi](#7-gunakan-panel-web-wi-fi)
+8. [Referensi API web dan pengaturan](#8-referensi-api-web-dan-pengaturan)
+9. [Troubleshooting](#9-troubleshooting)
+10. [File rilis dan verifikasi](#10-file-rilis-dan-verifikasi)
 
 ## 1. Yang dibutuhkan
 
@@ -36,8 +35,6 @@ Panduan ini membahas wiring hardware, build dan flashing firmware, penggunaan GU
 - [PlatformIO](https://platformio.org/) (CLI atau ekstensi VS Code) untuk build dari source.
 - `esptool.py` (atau `python3 -m esptool`) untuk flashing file `.bin` siap pakai.
 - `avrdude` untuk flashing file `.hex` Nano siap pakai.
-- Python 3 dan paket `pyserial`, `Pillow`, `PySide6` untuk GUI Python.
-- `g++` (C++17) dan paket pengembangan Qt6 Widgets untuk GUI C++.
 
 ## 2. Wiring dan pinout
 
@@ -133,27 +130,6 @@ python3 -m pip install esptool
 ```
 
 Gunakan `esptool.py` pada perintah di bawah; jika instalasi Anda hanya menyediakan bentuk modul, gunakan `python3 -m esptool`.
-
-### Dependensi GUI Python
-
-```bash
-python3 -m venv .venv
-./.venv/bin/python -m pip install pyserial Pillow PySide6
-```
-
-### Dependensi GUI C++
-
-Contoh di Debian/Ubuntu:
-
-```bash
-sudo apt install g++ pkg-config qt6-base-dev
-```
-
-Verifikasi paket Qt6 pkg-config tersedia:
-
-```bash
-pkg-config --cflags --libs Qt6Widgets
-```
 
 ### Izin port serial (Linux)
 
@@ -253,41 +229,13 @@ avrdude -c arduino -p m328p -P /dev/ttyUSB1 -b 115200 \
 
 Untuk clone Nano dengan bootloader lama, ganti `-b 115200` menjadi `-b 57600`. Anda juga bisa mengupload `.hex` lewat Arduino IDE, XLoader, atau AVRDUDESS.
 
-## 6. Build dan jalankan GUI desktop
+## 6. Boot pertama dan perintah serial
 
-### GUI Python
-
-```bash
-python3 -m venv .venv
-./.venv/bin/python -m pip install pyserial Pillow PySide6
-./.venv/bin/python kam32_gui.py
-```
-
-### GUI C++ (build satu file)
+Jalankan serial monitor PlatformIO pada **baud 115200**:
 
 ```bash
-g++ -std=c++17 -Wall -Wextra -O2 kam32_gui.cpp -o kam32_gui $(pkg-config --cflags --libs Qt6Widgets)
-./kam32_gui
+pio device monitor -b 115200
 ```
-
-GUI C++ sengaja dibuat satu file `.cpp` agar bisa dibuild langsung dengan `g++` tanpa CMake atau moc.
-
-### Gunakan GUI
-
-1. Pastikan adapter USB-TTL terhubung ke ESP32-CAM dan tidak ada program lain yang memakai port serial.
-2. Buka salah satu GUI.
-3. Klik **Refresh**, pilih port (misalnya `/dev/ttyUSB0`), lalu klik **Connect**. GUI menahan DTR/RTS rendah agar ESP32-CAM tidak reset ke mode flashing.
-4. Gunakan tombol perintah:
-   - **Save (s)** — ambil dan simpan foto di perangkat
-   - **List (l)** — ambil daftar foto
-   - **Flash (f)** — toggle flash LED
-   - **Theme (t)** — ganti efek film
-   - **Clear (c)** — hapus semua foto (destruktif)
-   - **Help (h)** — tampilkan bantuan firmware
-5. Klik foto di daftar untuk mengambilnya. GUI menegosiasikan baud lebih cepat (`460800` -> `921600`, dengan fallback) untuk transfer lalu kembali ke `115200`.
-6. Gambar ditampilkan sebagai pratinjau dan disimpan otomatis ke `./photos/`. Anda juga bisa memakai **Save as...**.
-
-## 7. Boot pertama dan perintah serial
 
 Firmware mulai pada **baud 115200** dan menerima perintah berikut lewat serial:
 
@@ -318,9 +266,9 @@ Transfer foto bisa menegosiasikan baud yang lebih cepat:
 -----END IMG_00001.JPG-----
 ```
 
-GUI desktop mendekode payload base64 menjadi JPEG, menampilkan pratinjau, dan menyimpannya ke `./photos/`.
+Payload base64 dapat didekode menjadi JPEG. Panel web menyediakan pratinjau dan unduhan foto secara langsung.
 
-## 8. Gunakan panel web Wi-Fi
+## 7. Gunakan panel web Wi-Fi
 
 1. Nyalakan ESP32-CAM dan tunggu AP mulai berjalan.
 2. Di ponsel atau komputer, sambungkan ke jaringan Wi-Fi:
@@ -367,7 +315,7 @@ Saat klien web terhubung, kamera dijeda dan server web berjalan. Perintah serial
 
 `ap_off_min` mematikan AP setelah jumlah menit yang dikonfigurasi tanpa klien web (`0` menonaktifkan fitur ini). Kamera dan kontrol serial tetap berjalan. Saat AP mati, TFT menampilkan indikator `AP OFF` secara permanen. Restart ESP32 untuk menyalakan AP kembali.
 
-## 9. Referensi API web dan pengaturan
+## 8. Referensi API web dan pengaturan
 
 Semua respons berupa JSON kecuali `/api/logs` (teks biasa), stream file, dan shell HTML.
 
@@ -408,7 +356,7 @@ Pengaturan tersimpan di NVS (`Preferences`, namespace `kam32`) dan bertahan sete
 | `auto_del` | boolean |
 | `ap_off_min` | `0` (nonaktif) sampai `240` menit |
 
-## 10. Troubleshooting
+## 9. Troubleshooting
 
 ### Upload ESP32-CAM gagal atau tidak bisa terhubung
 
@@ -436,11 +384,11 @@ Lepaskan kabel TX Nano atau tahan Nano dalam kondisi reset saat mengupload ESP32
 - Pastikan common ground antara USB-TTL dan ESP32-CAM.
 - Pastikan tidak ada klien web yang aktif jika Anda mengharapkan perintah kamera berjalan; `s` mengembalikan `Busy: web mode active` saat mode web aktif.
 
-### GUI tidak bisa membuka port serial
+### Port serial tidak bisa dibuka
 
-- Tutup serial monitor, Arduino IDE, atau GUI lain yang memakai port tersebut.
+- Tutup serial monitor PlatformIO, Arduino IDE, atau program lain yang memakai port tersebut.
 - Di Linux, tambahkan user Anda ke grup `dialout` lalu login kembali.
-- Klik **Refresh** setelah mencolokkan adapter USB-TTL.
+- Pilih port yang benar di PlatformIO (`--port` atau `monitor_port`) setelah mencolokkan adapter USB-TTL.
 
 ### Kamera tidak selesai-selesai inisialisasi
 
@@ -469,15 +417,15 @@ Pengaturan sensor (efek film, resolusi, kualitas, OSD/tampilan) disimpan ke NVS 
 
 ### Transfer baud cepat gagal
 
-GUI otomatis fallback ke baud yang berfungsi, dan watchdog firmware kembali ke 115200 jika baud cepat tidak terkonfirmasi. Anda tetap bisa memakai GUI; transfer foto tetap berjalan pada baud fallback.
+Watchdog firmware kembali ke 115200 jika baud cepat tidak terkonfirmasi. Transfer foto lewat serial tetap berjalan pada 115200.
 
 ### Saya perlu mereset foto atau pengaturan
 
 - **Delete all photos** atau **Format LittleFS** hanya menghapus foto; pengaturan NVS tetap tersimpan.
 - Untuk mereset pengaturan, ubah kembali dari panel web atau gunakan backup/restore di **System**.
-- `Clear` (`c`) menghapus semua foto dan bersifat destruktif.
+- Perintah serial `c` menghapus semua foto dan bersifat destruktif.
 
-## 11. File rilis dan verifikasi
+## 10. File rilis dan verifikasi
 
 File siap pakai untuk v1.6 ada di `release/Kam32-v1.6-esp32cam/` dan dizip menjadi `release/Kam32-v1.6-esp32cam.zip`:
 

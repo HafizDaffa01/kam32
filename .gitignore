@@ -5,7 +5,6 @@
 *.elf
 *.bin
 *.hex
-kam32_gui
 
 # Python
 __pycache__/

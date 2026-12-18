@@ -4,7 +4,7 @@
 
 > **Tutorial:** <a href="TUTORIAL.md">Full tutorial (English) — flashing, wiring, and usage</a> · <a href="TUTORIAL_ID.md">Tutorial (Bahasa Indonesia)</a>
 
-Kam32 is a small ESP32-CAM (AI-Thinker) camera project with a desktop controller and a built-in web interface. The firmware captures JPEG photos, stores them on LittleFS, shows a live view and OSD on a TFT, exposes a simple serial command protocol, and serves a Wi-Fi AP web panel for managing photos and device settings. The desktop GUI can list photos, fetch them over USB-serial, preview them, and save them locally.
+Kam32 is a small ESP32-CAM (AI-Thinker) camera project with a built-in web interface and serial control via PlatformIO. The firmware captures JPEG photos, stores them on LittleFS, shows a live view and OSD on a TFT, exposes a simple serial command protocol, and serves a Wi-Fi AP web panel for managing photos and device settings.
 
 The current firmware version is **v1.6**.
 
@@ -14,9 +14,6 @@ The current firmware version is **v1.6**.
 - **Wi-Fi AP web panel** — tabbed interface for files, camera settings, system controls, and status/logs.
 - **Serial control** — single-character commands plus a fast-baud handshake for photo transfer.
 - **Persistence** — settings are stored in NVS (`Preferences`, namespace `kam32`) and survive reboots.
-- **Two desktop GUIs** with the same behavior:
-  - `kam32_gui.py` — Python (PySide6) version
-  - `kam32_gui.cpp` — single-file C++ (Qt6 Widgets) version that builds into a native binary
 - **Hardware button panel option** — Arduino Nano firmware in `nano_control/`.
 - **Prebuilt release** — v1.6 ESP32-CAM and Nano binaries in `release/`.
 
@@ -42,8 +39,6 @@ The current firmware version is **v1.6**.
 ├── nano_control/         # Arduino Nano 4-button panel firmware
 ├── release/              # Prebuilt v1.6 release files
 ├── platformio.ini        # PlatformIO environment (esp32cam)
-├── kam32_gui.py          # Desktop GUI (Python)
-├── kam32_gui.cpp         # Desktop GUI (C++, single file)
 ├── TUTORIAL.md           # Full tutorial (English)
 ├── TUTORIAL_ID.md        # Full tutorial (Bahasa Indonesia)
 ├── README.md             # README (Bahasa Indonesia)
@@ -78,7 +73,7 @@ The current firmware version is **v1.6**.
 
 ### Photo transfer protocol
 
-When the GUI requests a photo (`p <n>`), the firmware streams:
+When a photo is requested over serial (`p <n>`), the firmware streams:
 
 ```text
 -----BEGIN IMG_00001.JPG-----
@@ -86,16 +81,7 @@ When the GUI requests a photo (`p <n>`), the firmware streams:
 -----END IMG_00001.JPG-----
 ```
 
-The GUI decodes the base64 payload into a JPEG, previews it, and auto-saves it to `./photos/`.
-
-### Desktop GUI
-
-Both GUIs provide the same workflow:
-
-1. Select a serial port and connect (DTR/RTS are kept low so the ESP32-CAM does not reset into flashing mode).
-2. Send commands (`Save`, `List`, `Clear`, `Flash`, `Theme`, `Help`).
-3. Click a photo entry to fetch it. The GUI negotiates a faster baud rate (`460800` -> `921600`, with fallback) for transfer, then returns to `115200`.
-4. Preview the image and auto-save it to `./photos/` (or use **Save as...**).
+The base64 payload can be decoded into a JPEG. The web panel provides photo previews and downloads directly.
 
 ### Web interface
 
@@ -154,17 +140,6 @@ All settings live in NVS (`Preferences`, namespace `kam32`) and survive reboots;
 - [PlatformIO](https://platformio.org/) (CLI or VS Code extension)
 - ESP32-CAM (AI-Thinker) + USB-TTL adapter (as configured in `platformio.ini`)
 
-### Python GUI
-
-- Python 3
-- Packages: `pyserial`, `Pillow`, `PySide6`
-
-### C++ GUI
-
-- `g++` (C++17)
-- Qt6 Widgets development package (`Qt6Widgets` / `Qt6Core` / `Qt6Gui`)
-- POSIX/Linux serial headers (`termios`) — used for serial I/O (no `QtSerialPort` module required)
-
 ## Build & run
 
 ### 1) Firmware (PlatformIO)
@@ -187,24 +162,7 @@ Serial monitor (115200):
 pio device monitor -b 115200
 ```
 
-### 2) Python GUI
-
-```bash
-python3 -m venv .venv
-./.venv/bin/python -m pip install pyserial Pillow PySide6
-./.venv/bin/python kam32_gui.py
-```
-
-### 3) C++ GUI (single-file build)
-
-```bash
-g++ -std=c++17 -Wall -Wextra -O2 kam32_gui.cpp -o kam32_gui $(pkg-config --cflags --libs Qt6Widgets)
-./kam32_gui
-```
-
-The C++ GUI is intentionally a single `.cpp` file so it can be built directly with `g++` (no CMake or moc).
-
-### 4) Release binaries
+### 2) Release binaries
 
 Prebuilt release files for the current version (`v1.6`) are in `release/Kam32-v1.6-esp32cam/` (zipped as `release/Kam32-v1.6-esp32cam.zip`):
 
@@ -216,26 +174,23 @@ Prebuilt release files for the current version (`v1.6`) are in `release/Kam32-v1
 ## Quick usage
 
 1. Flash the firmware and connect the ESP32-CAM via USB-TTL.
-2. Open either GUI (`kam32_gui.py` or `kam32_gui`).
-3. Click **Refresh**, select the port (e.g. `/dev/ttyUSB0`), then **Connect**.
-4. Use the command buttons:
-   - **Save (s)** — capture and store a photo on the device
-   - **List (l)** — fetch the photo list
-   - **Flash (f)** — toggle the flash LED
-   - **Theme (t)** — cycle the film effect
-   - **Clear (c)** — delete all photos (destructive)
-   - **Help (h)** — print firmware help
-5. Click a photo in the list to download and preview it. Downloaded photos are saved to `./photos/`.
-6. To use the web panel, join the `Kam32-2.4Ghz` Wi-Fi network (password `Kam32-josjis`) and open `http://192.168.4.1/`.
+2. For serial control, run `pio device monitor -b 115200` and type commands:
+   - `s` — capture and store a photo on the device
+   - `l` — list saved photos
+   - `p <n>` — dump photo `n` as base64
+   - `f` — toggle the flash LED
+   - `t` — cycle the film effect
+   - `c` — delete all photos (destructive)
+   - `h` — print firmware help
+3. To manage photos and settings via the web, join the `Kam32-2.4Ghz` Wi-Fi network (password `Kam32-josjis`) and open `http://192.168.4.1/`.
 
 For wiring diagrams, flashing instructions, troubleshooting, and detailed walkthroughs, read the [full tutorial](TUTORIAL.md).
 
 ## Notes
 
-- Default control baud is **115200**. Fast baud is used only during photo transfer.
-- If fast-baud negotiation fails, the GUI falls back to a lower/working baud; the firmware watchdog returns to 115200 for safety.
-- The C++ binary is dynamically linked against Qt6 on the build machine.
-- `photos/`, `.venv/`, `.pio/`, and build caches are ignored by git (see `.gitignore`).
+- Default control baud is **115200**. Fast baud is used only during photo transfer over serial.
+- The firmware watchdog returns to 115200 if a fast baud rate is not confirmed.
+- `.pio/` and build caches are ignored by git (see `.gitignore`).
 - While web mode is active, serial `s` returns `Busy: web mode active`; close all web clients to return to camera mode.
 
 ## License
